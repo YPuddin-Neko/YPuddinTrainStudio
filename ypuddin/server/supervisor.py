@@ -1222,7 +1222,10 @@ class JobSupervisor:
         elif t == "sample.progress":
             self._publish("job.sample_progress", data)
         elif t == "xyz.progress":
-            self._merge_progress(job_id, {k: v for k, v in data.items() if k != "job_id"})
+            self._merge_progress(
+                job_id, {k: v for k, v in data.items() if k != "job_id"},
+                nullable=("sample_steps_per_second", "eta_seconds"),
+            )
             self._publish("job.xyz_progress", data)
         elif t == "validation":
             self._publish("job.validation", data)
@@ -1265,10 +1268,10 @@ class JobSupervisor:
         if isinstance(ev["timestep_sampling"], dict):
             data["step"] = ev["timestep_sampling"]["step"]
 
-    def _merge_progress(self, job_id: str, patch: dict[str, Any]) -> None:
+    def _merge_progress(self, job_id: str, patch: dict[str, Any], *, nullable: tuple[str, ...] = ()) -> None:
         row = self.db.fetchone("SELECT progress_json FROM jobs WHERE id=?", (job_id,))
         progress = json.loads(row["progress_json"] or "{}") if row else {}
-        progress.update({k: v for k, v in patch.items() if v is not None})
+        progress.update({k: v for k, v in patch.items() if v is not None or k in nullable})
         self.db.update("jobs", job_id, {"progress_json": json.dumps(progress)})
 
     def _register_artifact(self, job_id: str, ev: dict[str, Any]) -> None:

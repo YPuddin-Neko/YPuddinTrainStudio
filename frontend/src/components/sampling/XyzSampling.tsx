@@ -15,12 +15,12 @@ import { useWorkspaceText } from '../../utils/workspaceText';
 import StudioSelect from '../StudioSelect';
 import CheckboxSelect from '../CheckboxSelect';
 import GpuDevicePicker from '../GpuDevicePicker';
-import ProgressBar from '../ProgressBar';
 import { gpuDeviceLabel } from '../../utils/gpuDevices';
 import Dialog from '../Dialog';
 import { LazyImage } from '../Loading';
-import { axisChoiceValues, axisCount, axisNames, checkpointLabel, choiceLabel, isActive, isWaiting, parseAxis, taskProgress, useStatusLabel, type AxisKey, type XyzAxis, type XyzOptions, type XyzRequest, type XyzTask, type SamplingValues } from './xyzTypes';
+import { applyXyzUpdate, axisChoiceValues, axisCount, axisNames, checkpointLabel, choiceLabel, isActive, isWaiting, mergeXyzSnapshot, parseAxis, useStatusLabel, type AxisKey, type XyzAxis, type XyzOptions, type XyzProgressUpdate, type XyzRequest, type XyzTask, type SamplingValues } from './xyzTypes';
 import XyzHistory from './XyzHistory';
+import XyzProgress, { XyzPendingCell } from './XyzProgress';
 import SampleLightbox from './SampleLightbox';
 import { useGridImageFit } from './useGridImageFit';
 import './xyz-sampling.css';
@@ -166,32 +166,48 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
 
   const activeIds = history.filter(isActive).map(item => item.id).sort().join(',');
   const [kick, setKick] = React.useState(0);
+  const observed = React.useRef(new Map<string, number>());
+  const readTask = React.useCallback(async (id: string, signal?: AbortSignal) => {
+    const revision = observed.current.get(id);
+    const snapshot = await apiClient.get<XyzTask>(`/xyz/${encodeURIComponent(id)}`, { signal, silent: true });
+    return { snapshot, revision };
+  }, []);
+  const mergeTask = React.useCallback((row: XyzTask, reading: Awaited<ReturnType<typeof readTask>>) =>
+    mergeXyzSnapshot(row, reading.snapshot, reading.revision !== observed.current.get(row.id)), []);
   React.useEffect(() => {
     if (!activeIds) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const updates = await Promise.all(activeIds.split(',').map(id => apiClient.get<XyzTask>(`/xyz/${encodeURIComponent(id)}`, { signal: controller.signal, silent: true })));
-        if (!controller.signal.aborted) { setHistory(previous => previous.map(row => updates.find(update => update.id === row.id) || row)); setError(''); }
+        const updates = new Map((await Promise.all(activeIds.split(',').map(id => readTask(id, controller.signal)))).map(reading => [reading.snapshot.id, reading]));
+        if (!controller.signal.aborted) {
+          setHistory(previous => previous.map(row => {
+            const reading = updates.get(row.id);
+            return reading ? mergeTask(row, reading) : row;
+          }));
+          setError('');
+        }
       } catch (err) { if (!controller.signal.aborted) setError(formatApiError(err)); }
       if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 2000);
     };
     timer = setTimeout(() => void poll(), kick ? 0 : 700);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [activeIds, kick]);
+  }, [activeIds, kick, readTask, mergeTask]);
   // Progress arrives live; a finished image or a new status also fetches the images and the outcome at once.
-  const patch = (id: string | undefined, fields: Partial<XyzTask>) => {
+  const patch = (id: string | undefined, fields: Parameters<typeof applyXyzUpdate>[1]) => {
+    if (!id) return;
     const row = history.find(item => item.id === id);
-    if (!row) return;
-    const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== null)) as Partial<XyzTask>;
-    if ((defined.done != null && defined.done > row.done) || (defined.status && defined.status !== row.status)) setKick(value => value + 1);
-    setHistory(previous => previous.map(item => item.id === id ? { ...item, ...defined } : item));
+    if (!row || !isActive(row)) return;
+    observed.current.set(id, (observed.current.get(id) ?? 0) + 1);
+    if ((fields.done != null && fields.done > row.done) || (fields.status && fields.status !== row.status)) setKick(value => value + 1);
+    setHistory(previous => previous.map(item => item.id === id ? applyXyzUpdate(item, fields) : item));
   };
-  const refresh = (id: string) => void apiClient.get<XyzTask>(`/xyz/${encodeURIComponent(id)}`, { silent: true })
-    .then(update => setHistory(previous => previous.map(row => row.id === update.id ? update : row))).catch(() => { /* the next poll retries */ });
-  useEventStream<{ job_id?: string; phase?: string; done?: number; total?: number; cell_index?: number; sample_step?: number; sample_steps?: number }>(EVENT_TYPES.JOB_XYZ_PROGRESS, data =>
-    patch(data.job_id, { phase: data.phase, done: data.done, total: data.total, cell_index: data.cell_index, sample_step: data.sample_step, sample_steps: data.sample_steps }));
+  const refresh = (id: string) => void readTask(id)
+    .then(reading => setHistory(previous => previous.map(row => row.id === id ? mergeTask(row, reading) : row))).catch(() => { /* the next poll retries */ });
+  useEventStream<XyzProgressUpdate & { job_id?: string }>(EVENT_TYPES.JOB_XYZ_PROGRESS, data =>
+    patch(data.job_id, { phase: data.phase, done: data.done, total: data.total, cell_index: data.cell_index, sample_step: data.sample_step,
+      sample_steps: data.sample_steps, sample_steps_per_second: data.sample_steps_per_second, eta_seconds: data.eta_seconds }));
   useEventStream<{ job_id?: string; phase?: string; wait_reason?: string }>(EVENT_TYPES.JOB_PHASE, data => patch(data.job_id, { phase: data.phase, wait_reason: data.wait_reason }));
   useEventStream<{ job_id?: string; status?: string }>(EVENT_TYPES.JOB_STATE, data => {
     const id = data.job_id;
@@ -369,21 +385,35 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
       <div className="xyz-results">
         {task ? <>
           <header className="xyz-result-header">
-            <div className="xyz-result-title"><span className="task-status" data-status={isActive(task) && !isWaiting(task) ? 'running' : task.status}><span className="task-status-dot" aria-hidden="true"/>{statusLabel(task.status)}</span>
+            {isActive(task) ? <XyzProgress task={task}/> : <div className="xyz-result-title"><span className="task-status" data-status={task.status}><span className="task-status-dot" aria-hidden="true"/>{statusLabel(task.status)}</span>
               <strong>{formatTime(task.created_at)}</strong>
-              <span>{[`${request?.width} × ${request?.height}`, text(`${task.total} 张`, `${task.total} images`), request && ![request.x, request.y, request.z].some(axis => axis?.key === 'seed') && `Seed ${request.seed}`, request?.gpu_devices?.length ? request.gpu_devices.map(gpuDeviceLabel).join(', ') : ''].filter(Boolean).join(' · ')}</span></div>
+              <span>{[`${request?.width} × ${request?.height}`, text(`${task.total} 张`, `${task.total} images`), request && ![request.x, request.y, request.z].some(axis => axis?.key === 'seed') && `Seed ${request.seed}`, request?.gpu_devices?.length ? request.gpu_devices.map(gpuDeviceLabel).join(', ') : ''].filter(Boolean).join(' · ')}</span></div>}
             <div className="xyz-result-actions"><button type="button" className="ui-btn ui-btn-sm" disabled={locked} onClick={reuse}>{text('复用参数', 'Reuse settings')}</button>{grid && <a className="ui-btn ui-btn-sm" href={imageUrl(grid.url)} download target="_blank" rel="noopener noreferrer"><Download size={14}/>{text('下载本页网格', 'Download grid')}</a>}</div>
           </header>
-          {task.output_dir && <details className="xyz-result-location"><summary>{text('图片保存位置', 'Image folder')}</summary><code>{task.output_dir}</code></details>}
           {!!request?.reference_images?.length && <details className="xyz-result-location"><summary>{text('参考图片', 'Reference image')}</summary>{request.reference_images.map((path, index) => <code key={`${index}:${path}`}>{path}</code>)}</details>}
-          {isActive(task) && <XyzProgress task={task}/>}
           {task.error && <p role="alert" className="xyz-task-error">{task.error}</p>}
           {request?.z && <OverflowStrip className="xyz-pages ui-tabs" containerClassName="xyz-pages-strip" role="navigation" label={text('Z 轴分页', 'Z axis pages')} activeKey={page}>{zValues.map((value, index) => <button key={index} type="button" aria-current={page === index ? 'page' : undefined} onClick={() => setPage(index)}>{name(request.z!.key)} · {displayValue(request.z, value)}</button>)}<SlidingIndicator className="ui-tabs-indicator"/></OverflowStrip>}
           <div ref={gridViewport} className="xyz-grid-scroll" style={{ '--xyz-image-ratio': (request?.width || 1) / (request?.height || 1) } as React.CSSProperties} tabIndex={0} aria-label={text('对比网格，可横向滚动查看所有列', 'Comparison grid, scroll horizontally for all columns')}>
             <table className="xyz-grid" style={{ minWidth: (rowHeads ? 88 : 0) + xValues.length * 150 }}>
-              {request && columnHeads !== rowHeads && <caption>{columnHeads ? `${name(request.x.key)} →` : `${name(request.y!.key)} ↓`}</caption>}
-              {request && columnHeads && <thead><tr>{rowHeads && <th className="xyz-corner">{`${name(request.y!.key)} ↓`}<br/>{`${name(request.x.key)} →`}</th>}{xValues.map((value, x) => <th key={x} title={displayValue(request.x, value)}>{displayValue(request.x, value)}</th>)}</tr></thead>}
-              <tbody>{yValues.map((value, y) => <tr key={y}>{rowHeads && <th className="xyz-row-head" title={displayValue(request?.y, value)}>{displayValue(request?.y, value)}</th>}{xValues.map((_, x) => { const cell = cells.get(`${x}:${y}`); return <td key={x}>{cell ? <button type="button" className="xyz-cell" data-cell-index={cell.index} onClick={() => setPreview({ taskId: task.id, cellIndex: cell.index })} aria-label={text(`查看第 ${x + 1} 列第 ${y + 1} 行`, `View column ${x + 1}, row ${y + 1}`)}><LazyImage src={imageUrl(cell.url)} loading="lazy" alt={`${name(request!.x.key)} ${displayValue(request?.x, cell.x_value)}${request?.y ? `, ${name(request.y.key)} ${displayValue(request.y, cell.y_value)}` : ''}`} width={request?.width} height={request?.height}/></button> : <PendingCell task={task} drawing={isActive(task) && !isWaiting(task) && (page * yValues.length + y) * xValues.length + x === task.done}/>}</td>; })}</tr>)}</tbody>
+              {rowHeads && <colgroup><col className="xyz-axis-gutter"/><col className="xyz-row-gutter"/></colgroup>}
+              <colgroup span={xValues.length}/>
+              {request && columnHeads && <thead>
+                <tr>{rowHeads && <td colSpan={2}/>}<th scope="colgroup" colSpan={xValues.length} className="xyz-axis-x">{name(request.x.key)} <ArrowRight size={11} aria-hidden="true"/></th></tr>
+                <tr>
+                  {rowHeads && <td colSpan={2}/>}
+                  {xValues.map((value, x) => <th scope="col" key={x} title={displayValue(request.x, value)}>{displayValue(request.x, value)}</th>)}
+                </tr>
+              </thead>}
+              <tbody>{yValues.map((value, y) => <tr key={y}>
+                {request?.y && y === 0 && <th scope="rowgroup" rowSpan={yValues.length} className="xyz-axis-y"><span title={name(request.y.key)}>{name(request.y.key)} <ArrowDown size={11} aria-hidden="true"/></span></th>}
+                {rowHeads && <th scope="row" className="xyz-row-head" title={displayValue(request?.y, value)}>{displayValue(request?.y, value)}</th>}
+                {xValues.map((_, x) => {
+                  const cell = cells.get(`${x}:${y}`);
+                  const index = (page * yValues.length + y) * xValues.length + x;
+                  const drawing = isActive(task) && !isWaiting(task) && index === (task.cell_index ?? task.done);
+                  return <td key={x}>{cell ? <button type="button" className="xyz-cell" data-cell-index={cell.index} onClick={() => setPreview({ taskId: task.id, cellIndex: cell.index })} aria-label={text(`查看第 ${x + 1} 列第 ${y + 1} 行`, `View column ${x + 1}, row ${y + 1}`)}><LazyImage src={imageUrl(cell.url)} loading="lazy" alt={`${name(request!.x.key)} ${displayValue(request?.x, cell.x_value)}${request?.y ? `, ${name(request.y.key)} ${displayValue(request.y, cell.y_value)}` : ''}`} width={request?.width} height={request?.height}/></button> : <XyzPendingCell task={task} drawing={drawing}/>}</td>;
+                })}
+              </tr>)}</tbody>
             </table>
           </div>
         </> : <div className="xyz-empty"><Grid2X2 size={26} aria-hidden="true"/><span>{selected === initialTaskId
@@ -413,34 +443,6 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
       onNext={previewIndex + 1 < previewCells.length ? () => navigatePreview(previewIndex + 1) : undefined}
       onClose={closePreview}/>}
   </section>;
-}
-
-/** An image still to come; the one being drawn spins. */
-function PendingCell({ task, drawing }: { task: XyzTask; drawing: boolean }) {
-  const text = useWorkspaceText();
-  return <div className="xyz-cell-pending" data-drawing={drawing || undefined}>
-    {drawing ? <Loader2 size={19} className="animate-spin" aria-hidden="true"/> : <Grid2X2 size={19} aria-hidden="true"/>}
-    <span>{drawing ? text('生成中', 'Drawing') : isActive(task) ? text('等待生成', 'Waiting') : text('未生成', 'Not generated')}</span>
-  </div>;
-}
-
-function phaseLabel(task: XyzTask, text: ReturnType<typeof useWorkspaceText>) {
-  if (task.status === 'cancelling') return text('正在取消', 'Cancelling');
-  if (isWaiting(task)) return task.wait_reason || text('排队中', 'Queued');
-  return ({ loading: text('加载模型', 'Loading model'), encoding_text: text('处理提示词', 'Encoding prompts'), sampling: text('正在出图', 'Sampling'), decoding: text('解码图片', 'Decoding image') } as Record<string, string>)[task.phase] || text('准备中', 'Preparing');
-}
-
-/** What the comparison is doing, the image and step it is on, and how much is drawn. */
-function XyzProgress({ task }: { task: XyzTask }) {
-  const text = useWorkspaceText();
-  const share = taskProgress(task);
-  const drawing = task.phase === 'sampling' || task.phase === 'decoding';
-  const image = drawing && task.total > 1 ? text(`第 ${Math.min(task.done + 1, task.total)} / ${task.total} 张`, `image ${Math.min(task.done + 1, task.total)} of ${task.total}`) : '';
-  const steps = task.phase === 'sampling' && task.sample_steps ? text(`${task.sample_step || 0} / ${task.sample_steps} 步`, `step ${task.sample_step || 0} of ${task.sample_steps}`) : '';
-  return <div className="xyz-progress">
-    <div className="xyz-progress-line"><span>{[phaseLabel(task, text), image, steps].filter(Boolean).join(' · ')}</span>{share != null && task.status !== 'cancelling' && <strong>{Math.floor(share * 100)}%</strong>}</div>
-    {!isWaiting(task) && <ProgressBar label={text('测试进度', 'Testing progress')} value={share == null ? undefined : share * 100}/>}
-  </div>;
 }
 
 /** Shows that a comparison is drawn or waits; pointing at it turns it into the cancel button it is. */

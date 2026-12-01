@@ -13757,6 +13757,10 @@ export interface components {
             sample_step?: number | null;
             /** Sample Steps */
             sample_steps?: number | null;
+            /** Sample Steps Per Second */
+            sample_steps_per_second?: number | null;
+            /** Eta Seconds */
+            eta_seconds?: number | null;
             /** Wait Reason */
             wait_reason?: string | null;
             /** Error */

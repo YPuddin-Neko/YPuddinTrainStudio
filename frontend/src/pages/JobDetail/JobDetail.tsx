@@ -31,7 +31,7 @@ import ArtifactGrid from './ArtifactGrid';
 import ResumePointList from './ResumePointList';
 import Dialog from '../../components/Dialog';
 import JobStepper from './JobStepper';
-import MetricValue from './MetricValue';
+import MetricValue from '../../components/MetricValue';
 import { SlidingIndicator } from '../../components/motion';
 import { prefersReducedMotion, useEnterAnimation } from '../../utils/motion';
 import TopbarBreadcrumb from '../../components/TopbarBreadcrumb';

@@ -1,5 +1,6 @@
 import React from 'react';
-import { EASE_OUT, prefersReducedMotion } from '../../utils/motion';
+import { EASE_OUT, prefersReducedMotion } from '../utils/motion';
+import './metric-value.css';
 
 type Props = {
   text: string;

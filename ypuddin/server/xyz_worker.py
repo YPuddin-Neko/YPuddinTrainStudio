@@ -29,6 +29,7 @@ from .xyz import (
     frozen_reference_paths,
     full_checkpoint_model,
 )
+from .xyz_timing import XyzTiming
 
 GRID_PIXELS = 64 * 1024 * 1024  # largest downloadable page grid
 
@@ -358,6 +359,15 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
         models.release()
     model_cache_key = json.dumps([payload["model"], payload["memory"], payload["device"]], sort_keys=True)
     device = torch.device(payload["device"])
+
+    def synchronize_sampling():
+        if device.type == "cuda":
+            torch.cuda.current_stream(device).synchronize()
+        else:
+            torch.mps.synchronize()
+
+    async_device = device.type in {"cuda", "mps"}
+    timing = XyzTiming([cell["steps"] for cell in cells], synchronize_sampling if async_device else None)
     dtype = (
         getattr(
             torch,
@@ -565,6 +575,7 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                         cell_index=cell["index"],
                         sample_step=0,
                         sample_steps=cell["steps"],
+                        **timing.start_cell(cell["steps"]),
                     )
 
                     def precision():
@@ -597,8 +608,7 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                             check=check,
                         )
 
-                    def step(done, total, cell_index=cell["index"]):
-                        check()
+                    def report_step(done, total, cell_index=cell["index"]):
                         emit(
                             "xyz.progress",
                             phase="sampling",
@@ -607,7 +617,18 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                             cell_index=cell_index,
                             sample_step=done,
                             sample_steps=total,
+                            **timing.step(done, total),
                         )
+
+                    final_device_step = None
+
+                    def step(done, total):
+                        nonlocal final_device_step
+                        check()
+                        if async_device and done == total:
+                            final_device_step = (done, total)
+                        else:
+                            report_step(done, total)
 
                     latents = family.sample_latents(
                         loaded,
@@ -630,6 +651,9 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                     del pair
                 if not torch.isfinite(latents).all():
                     raise ValueError("Sampling produced non-finite latents; reduce the comparison settings")
+                if final_device_step:
+                    # Reading the finite check has already waited for the final device step.
+                    report_step(*final_device_step)
                 if swapper:
                     swapper.release_all()
                 loaded.backbone.to("cpu")
@@ -642,6 +666,7 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                     done=cell["index"],
                     total=len(cells),
                     cell_index=cell["index"],
+                    **timing.decoding(),
                 )
                 loaded.latent.to(device)
                 pixels = decode_preview(loaded.latent, latents, noise=cell.get("noise", "comfyui")).clamp(-1, 1)
@@ -677,6 +702,7 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
                     done=len(manifest["cells"]),
                     total=len(cells),
                     sample_step=0,
+                    **timing.saved(),
                 )
                 del latents, pixels, cond, uncond, predict, step
         check()

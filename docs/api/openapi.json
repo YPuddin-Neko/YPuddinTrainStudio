@@ -42689,6 +42689,30 @@
             ],
             "title": "Sample Steps"
           },
+          "sample_steps_per_second": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Steps Per Second"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          },
           "wait_reason": {
             "anyOf": [
               {

@@ -155,6 +155,8 @@ class XyzTask(BaseModel):
     cell_index: int | None = None
     sample_step: int | None = None
     sample_steps: int | None = None
+    sample_steps_per_second: float | None = Field(None, gt=0, allow_inf_nan=False)
+    eta_seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
     # What a queued comparison waits for, such as a card another job holds.
     wait_reason: str | None = None
     error: str | None
@@ -925,6 +927,8 @@ def task(context, jid):
     row = _row(context, jid)
     snapshot = json.loads(row["config_json"])["xyz"]
     progress = json.loads(row["progress_json"] or "{}")
+    phase = progress.get("phase", row["status"])
+    running = row["status"] == "running"
     path = result_root(context, row) / "manifest.json"
     manifest = {"cells": [], "grids": [], "axes": {}, "complete": False,
                 "references": snapshot.get("references", [])}
@@ -937,12 +941,14 @@ def task(context, jid):
         "job_id": jid,
         "source_job_id": snapshot["source_job_id"],
         "status": row["status"],
-        "phase": progress.get("phase", row["status"]),
+        "phase": phase,
         "done": progress.get("done", len(manifest["cells"])),
         "total": progress.get("total", len(expand_cells(XyzRequest.model_validate(snapshot["request"])))),
         "cell_index": progress.get("cell_index"),
         "sample_step": progress.get("sample_step"),
         "sample_steps": progress.get("sample_steps"),
+        "sample_steps_per_second": progress.get("sample_steps_per_second") if running and phase == "sampling" else None,
+        "eta_seconds": progress.get("eta_seconds") if running and phase in {"sampling", "decoding"} else None,
         "wait_reason": progress.get("wait_reason") or None,
         "error": row["error"],
         "created_at": row["created_at"],

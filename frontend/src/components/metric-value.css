@@ -1,0 +1,6 @@
+.metric-value{position:relative;display:inline-flex;align-items:baseline;vertical-align:bottom}
+.metric-value-digits{display:inline-flex;align-items:baseline;white-space:pre}
+.metric-digit{position:relative;display:inline-block;overflow:hidden;vertical-align:bottom}
+.metric-digit>span:first-child{display:inline-block}
+.metric-digit-previous{position:absolute;inset:0;opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.metric-digit>span:first-child{transform:none!important;opacity:1!important}.metric-digit-previous{opacity:0!important}}

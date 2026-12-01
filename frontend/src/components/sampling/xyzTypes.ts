@@ -32,6 +32,7 @@ export interface XyzCell {
 export interface XyzTask {
   id: string; job_id: string; source_job_id: string; status: string; phase: string; done: number; total: number;
   cell_index?: number | null; sample_step?: number | null; sample_steps?: number | null; wait_reason?: string | null;
+  sample_steps_per_second?: number | null; eta_seconds?: number | null;
   error: string | null; created_at: number; finished_at: number | null; request: XyzRequest; can_cancel: boolean; output_dir?: string;
   manifest: { cells: XyzCell[]; grids: { z: number; z_value: AxisValue | null; file: string; url: string }[]; complete: boolean };
 }
@@ -41,6 +42,31 @@ export interface KeptModel { devices: string[]; label: string; busy: boolean; jo
 const ACTIVE = new Set(['queued', 'scheduled', 'running', 'preparing', 'caching', 'cancelling']);
 export const isActive = (task: Pick<XyzTask, 'status'>) => ACTIVE.has(task.status);
 export const isWaiting = (task: Pick<XyzTask, 'status'>) => task.status === 'queued' || task.status === 'scheduled';
+
+export type XyzProgressUpdate = Partial<Pick<XyzTask, 'phase' | 'done' | 'total' | 'cell_index' | 'sample_step' | 'sample_steps' | 'sample_steps_per_second' | 'eta_seconds'>>;
+
+export function applyXyzUpdate(task: XyzTask, fields: XyzProgressUpdate & Partial<Pick<XyzTask, 'status' | 'wait_reason'>>) {
+  if (!isActive(task) || (fields.done != null && fields.done < task.done)) return task;
+  const next = { ...task };
+  const newCell = (fields.done != null && fields.done > task.done)
+    || (fields.cell_index !== undefined && fields.cell_index !== task.cell_index);
+  if (!newCell && fields.sample_step != null && task.sample_step != null && fields.sample_step < task.sample_step) return task;
+  if (newCell) {
+    next.cell_index = next.sample_step = next.sample_steps = next.sample_steps_per_second = null;
+  }
+  const defined = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+  return { ...next, ...defined };
+}
+
+export function mergeXyzSnapshot(task: XyzTask, snapshot: XyzTask, hasNewerEvents: boolean): XyzTask {
+  if (!isActive(snapshot)) return snapshot;
+  if (!isActive(task)) return task;
+  const earlierStep = snapshot.done === task.done && snapshot.cell_index === task.cell_index
+    && snapshot.sample_step != null && task.sample_step != null && snapshot.sample_step < task.sample_step;
+  if (snapshot.done >= task.done && !earlierStep && (!hasNewerEvents || snapshot.done > task.done)) return snapshot;
+  // The manifest may have received a completed image while the latest steps were arriving via SSE.
+  return snapshot.manifest.cells.length >= task.manifest.cells.length ? { ...task, manifest: snapshot.manifest } : task;
+}
 
 export function useStatusLabel() {
   const text = useWorkspaceText();
