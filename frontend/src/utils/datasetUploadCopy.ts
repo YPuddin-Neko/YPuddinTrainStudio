@@ -8,6 +8,13 @@ type Text = (zh: string, en: string) => string;
 export function uploadErrorMessage(entry: UploadEntry, text: Text): string {
   const error = entry.error;
   if (!error) return '';
+  if (error.code === 'upload.session_too_large') {
+    const maxBytes = error.error instanceof ApiError ? error.error.details?.max_bytes : undefined;
+    const limit = typeof maxBytes === 'number' && maxBytes > 0 ? formatUploadBytes(maxBytes) : '';
+    return limit
+      ? text(`所选文件超过服务端单次上传上限（${limit}）。请减少文件或分批导入。`, `The selected files exceed the server limit of ${limit} per upload. Select fewer files or import in batches.`)
+      : text('所选文件超过服务端单次上传上限。请减少文件或分批导入。', 'The selected files exceed the server limit per upload. Select fewer files or import in batches.');
+  }
   switch (error.problem) {
     case 'send':
       return text('训练服务仍可连接，但文件未能发送。请确认文件没有被移动或删除，重新选择文件夹后重试。', 'The training service is reachable, but the files could not be sent. Check that they have not moved or been deleted, then select the folder again.');

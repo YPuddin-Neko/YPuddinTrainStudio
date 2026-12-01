@@ -292,15 +292,14 @@ def _file_limit(path: Path, caption_ext: str = "auto") -> int:
 
 
 def _copy_file(
-    source: BinaryIO, destination: Path, limit: int, budget: list[int], progress: ImportProgress | None = None
-) -> None:
+    source: BinaryIO, destination: Path, limit: int, progress: ImportProgress | None = None
+) -> int:
     destination.parent.mkdir(parents=True, exist_ok=True)
     size = 0
     with destination.open("xb") as output:
         while chunk := source.read(CHUNK):
             size += len(chunk)
-            budget[0] += len(chunk)
-            if size > limit or budget[0] > MAX_EXPANDED_BYTES:
+            if size > limit:
                 raise ApiError(
                     "文件或解压后的内容超过大小限制。", code="upload.too_large", status=413
                 )
@@ -309,6 +308,7 @@ def _copy_file(
                 progress.advance(bytes_done=len(chunk))
     if progress:
         progress.advance(files_done=1)
+    return size
 
 
 def _validate_files(
@@ -549,7 +549,6 @@ def staged_upload(
             raise ApiError("添加图片时不能修改数据集文件夹名称。", code="upload.folder_name")
         names = [relative_upload_path(item.filename or "") for item in batch.files]
         zip_inputs = [i for i, path in enumerate(names) if path.suffix.lower() == ".zip"]
-        budget = [0]
         paths = []
         seen = set()
         spellings: dict[str, str] = {}
@@ -589,6 +588,7 @@ def staged_upload(
                         bytes_total=sum(item.file_size for item in included),
                         files_total=len(included),
                     )
+                remaining = MAX_EXPANDED_BYTES
                 for item in entries:
                     path = relative_upload_path(item.filename.rstrip("/"))
                     mode = (item.external_attr >> 16) & 0xFFFF
@@ -613,7 +613,7 @@ def staged_upload(
                             status=413,
                         )
                     with archive.open(item) as source:
-                        _copy_file(source, target(path), limit, budget, progress)
+                        remaining -= _copy_file(source, target(path), min(limit, remaining), progress)
         else:
             if len(batch.files) > MAX_FILES:
                 raise ApiError("单次最多上传 5,000 个文件。", code="upload.too_many", status=413)
@@ -634,7 +634,7 @@ def staged_upload(
                 if upload.size is not None and upload.size > limit:
                     raise ApiError(f"文件超过大小限制：{path}", code="upload.too_large", status=413)
                 upload.file.seek(0)
-                _copy_file(upload.file, target(path), limit, budget, progress)
+                _copy_file(upload.file, target(path), limit, progress)
         _validate_files(paths, batch.caption_ext, progress)
         if batch.folder_name:
             name = import_folder_name(batch.folder_name)

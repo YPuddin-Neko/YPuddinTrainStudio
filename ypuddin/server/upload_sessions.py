@@ -141,8 +141,6 @@ def _manifest(body: UploadSessionBody) -> list[tuple[str, int]]:
         )
         if item.size > limit:
             raise ApiError(f"文件超过大小限制：{path.name}", code="upload.too_large", status=413)
-    if sum(item.size for item in body.files) > uploads.MAX_UPLOAD_BYTES:
-        raise ApiError("单次上传不能超过 2 GiB。", code="upload.too_large", status=413)
     return [(path.as_posix(), item.size) for path, item in zip(paths, body.files, strict=True)]
 
 
@@ -446,20 +444,28 @@ class UploadSessionStore:
 
     def create(self, pid: str, vid: str, body: UploadSessionBody) -> UploadSession:
         manifest = _manifest(body)
+        total = sum(size for _, size in manifest)
         with self.lock:
             self.prune()
             if self.closed:
                 raise ApiError("服务正在关闭，请稍后重试。", code="service.restarting", status=409)
+            if total > self.max_bytes:
+                gib, remainder = divmod(self.max_bytes, 1024**3)
+                limit = f"{self.max_bytes:,} 字节" if remainder else f"{gib} GiB"
+                raise ApiError(
+                    f"所选文件总量超过单次上传上限 {limit}，请分批导入。",
+                    code="upload.session_too_large", status=413, details={"max_bytes": self.max_bytes},
+                )
             active = [entry for entry in self.entries.values() if entry.open]
             if len(active) >= self.capacity or len(self.entries) >= self.progress.capacity:
                 raise ApiError("同时上传的任务过多，请稍后重试。", code="upload.capacity", status=503)
-            if sum(entry.reserved_bytes for entry in active) + sum(size for _, size in manifest) > self.max_bytes:
+            if sum(entry.reserved_bytes for entry in active) + total > self.max_bytes:
                 raise ApiError("待导入文件总量过大，请等待当前上传完成。", code="upload.capacity", status=503)
             directory = Path(tempfile.mkdtemp(prefix="session-", dir=self._ensure_worker()))
             sid = uuid.uuid4().hex
             try:
                 progress = self.progress.start(pid, body.progress_id or sid, "receiving")
-                progress.set_phase("receiving", bytes_total=sum(size for _, size in manifest), files_total=len(manifest))
+                progress.set_phase("receiving", bytes_total=total, files_total=len(manifest))
                 progress.advance(files_done=sum(size == 0 for _, size in manifest))
                 entry = UploadSession(sid, pid, vid, directory, body, manifest, progress, self.clock(), [0] * len(manifest))
                 self.entries[sid] = entry

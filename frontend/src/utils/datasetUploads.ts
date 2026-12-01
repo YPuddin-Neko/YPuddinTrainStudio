@@ -83,7 +83,7 @@ const ACTIVE: UploadPhase[] = ['preparing', 'uploading', 'importing', 'waiting']
 // Busy states that end on their own; the import waits for them instead of failing.
 const WAIT_CODES = new Set(['version.busy', 'version.indexing', 'service.restarting']);
 // Mirrors server/upload_sessions.py: the files cannot be imported, so the service released them.
-const REJECTED_CODES = new Set(['upload.image', 'upload.caption', 'upload.no_images', 'upload.orphan_sidecar', 'upload.duplicate', 'upload.zip_entry', 'upload.too_large', 'upload.too_many', 'upload.path', 'upload.file_type', 'upload.mixed_zip', 'upload.invalid']);
+const REJECTED_CODES = new Set(['upload.image', 'upload.caption', 'upload.no_images', 'upload.orphan_sidecar', 'upload.duplicate', 'upload.zip_entry', 'upload.too_large', 'upload.session_too_large', 'upload.too_many', 'upload.path', 'upload.file_type', 'upload.mixed_zip', 'upload.invalid']);
 export const isActiveUpload = (entry: UploadEntry) => ACTIVE.includes(entry.phase);
 
 function readStored(): Record<string, StoredUpload> {

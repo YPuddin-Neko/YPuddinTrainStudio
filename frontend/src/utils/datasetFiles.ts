@@ -4,7 +4,7 @@ export type DatasetUploadFile = { file: File; relativePath: string };
 
 // Keep these bounds aligned with server/dataset_uploads.py.
 export const MAX_DATASET_FILES = 5000;
-export const MAX_DATASET_UPLOAD_BYTES = 2 * 1024 ** 3;
+const MAX_ZIP_BYTES = 2 * 1024 ** 3;
 const MAX_IMAGE_BYTES = 256 * 1024 ** 2;
 const MAX_CAPTION_BYTES = 1024 ** 2;
 const IMAGE_SUFFIXES = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.tif', '.tiff', '.avif', '.jxl']);
@@ -25,7 +25,6 @@ function relativePath(path: string): string {
 function collector() {
   const files: DatasetUploadFile[] = [];
   const paths = new Map<string, File>();
-  let totalBytes = 0;
   return {
     add(file: File, path: string) {
       if (ignoredPath(path)) return;
@@ -40,14 +39,10 @@ function collector() {
         throw new Error(message('一次最多上传 5,000 个文件，请分批导入。', 'Upload at most 5,000 files at a time. Split the import into smaller batches.'));
       }
       const suffix = normalized.slice(normalized.lastIndexOf('.')).toLowerCase();
-      const limit = suffix === '.zip' ? MAX_DATASET_UPLOAD_BYTES : IMAGE_SUFFIXES.has(suffix) || suffix === '.mask' ? MAX_IMAGE_BYTES : MAX_CAPTION_BYTES;
+      const limit = suffix === '.zip' ? MAX_ZIP_BYTES : IMAGE_SUFFIXES.has(suffix) || suffix === '.mask' ? MAX_IMAGE_BYTES : MAX_CAPTION_BYTES;
       if (file.size > limit) {
-        const limitLabel = limit === MAX_DATASET_UPLOAD_BYTES ? '2 GiB' : limit === MAX_IMAGE_BYTES ? '256 MiB' : '1 MiB';
+        const limitLabel = limit === MAX_ZIP_BYTES ? '2 GiB' : limit === MAX_IMAGE_BYTES ? '256 MiB' : '1 MiB';
         throw new Error(message(`文件过大：${normalized}，单个文件上限为 ${limitLabel}。`, `File too large: ${normalized}. Its size limit is ${limitLabel}.`));
-      }
-      totalBytes += file.size;
-      if (totalBytes > MAX_DATASET_UPLOAD_BYTES) {
-        throw new Error(message('所选文件总大小超过 2 GiB，请分批导入。', 'The selected files exceed 2 GiB. Split the import into smaller batches.'));
       }
       paths.set(key, file);
       files.push({ file, relativePath: normalized });
