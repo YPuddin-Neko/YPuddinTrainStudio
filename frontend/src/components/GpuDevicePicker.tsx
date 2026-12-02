@@ -112,7 +112,9 @@ function DevicePicker({ value, onChange, count = 1, disabled = false, compact = 
     </>}
     {loading && !snapshot && <p><LoadingNote label={text('读取显卡状态…', 'Reading GPU status…')}/></p>}
     {error && <p role="status">{text('显卡状态暂时无法读取；自动选择仍由队列处理。', 'GPU status is unavailable; automatic selection is handled by the queue.')} <span className="gpu-picker-error-detail">{error}</span></p>}
-    {snapshot && !devices.length && <p>{text('未检测到可调度显卡，将使用当前环境的默认设备。', 'No schedulable GPU was detected; the current environment will use its default device.')}</p>}
+    {snapshot && !devices.length && <p>{training && count > 1
+      ? text('未检测到可调度显卡。', 'No schedulable GPUs were detected.')
+      : text('未检测到可调度显卡，将使用当前环境的默认设备。', 'No schedulable GPU was detected; the current environment will use its default device.')}</p>}
     {!training && !valid && <p role="alert" className="gpu-picker-warning">{invalidMessage}</p>}
     {value.some(id => devices.find(device => device.device === id)?.job_id) && <p>{text('所选显卡正在使用，任务会等待它空闲后启动。', 'A selected GPU is busy. This job will wait until it is free.')}</p>}
     {snapshot?.max_concurrent === 1 && devices.length > 1 && <p>{text('队列并发数为 1；如需多卡并行运行任务，请在队列设置中调整。', 'Queue concurrency is 1. Adjust queue settings to run jobs on separate GPUs.')}</p>}

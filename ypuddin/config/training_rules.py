@@ -41,8 +41,7 @@ def training_capabilities(family: str) -> dict:
             model_dtypes=["auto", "bf16", "fp32"],
             base_precisions=["auto", "bf16", "fp32", "fp8_e4m3", "fp8_e5m2"],
             mixed_precisions=["no", "bf16"],
-            distributed_strategies=["ddp"],
-            gpu_counts=[1],
+            distributed_strategies=["ddp", "fsdp"],
         )
     return result
 

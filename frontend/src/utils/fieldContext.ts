@@ -1,6 +1,6 @@
 import type { FamilyInfo, FamilyPreset } from '../api/types';
 import { configFieldHelp, configFieldLabel, configOptionLabel, samplingSchedulerOptions, schedulerTypeHelp } from './configPresentation';
-import { defaultTimestepSampling, familyTaskCapabilities, supportsResolutionCorrectedShift } from './trainingFamilies';
+import { defaultTimestepSampling, familyParameterOptions, familyTaskCapabilities, supportsResolutionCorrectedShift } from './trainingFamilies';
 
 export { defaultTimestepSampling } from './trainingFamilies';
 
@@ -85,6 +85,8 @@ export function unusedSettingReason(path: string, { family, config, english }: F
   const text = (zh: string, en: string) => english ? en : zh;
   const name = modelName(family);
   const adapterOnlyModel = family.name === 'flux3' ? 'FLUX.3' : family.name === 'moss_image' ? 'MOSS-Image' : null;
+  const gpuCounts = familyParameterOptions(family, 'loop.gpu_count');
+  const singleGpuModel = adapterOnlyModel && (family.name === 'flux3' || (gpuCounts?.length === 1 && gpuCounts[0] === '1'));
   const modes = family.training_capabilities?.modes;
   const fullSaveDtypes = family.training_capabilities?.full_save_dtypes;
   switch (path) {
@@ -98,9 +100,9 @@ export function unusedSettingReason(path: string, { family, config, english }: F
       return adapterOnlyModel && config.training?.mode === 'full' && !(Array.isArray(modes) && modes.includes('full')) ? text(`${adapterOnlyModel} 仅支持适配器训练，请切换训练方式。`, `${adapterOnlyModel} supports adapter training only. Change the training mode.`) : undefined;
     case 'loop.gpu_count':
       if (config.training?.task && config.training.task !== 'standard' && Number(config.loop?.gpu_count ?? 1) !== 1) return text('滑块和编辑训练目前使用单卡。', 'Slider and editing tasks currently use one GPU.');
-      return adapterOnlyModel && Number(config.loop?.gpu_count ?? 1) !== 1 ? text(`${adapterOnlyModel} 使用单卡训练，请将显卡数设为 1。`, `${adapterOnlyModel} trains on one GPU. Set the GPU count to 1.`) : undefined;
+      return singleGpuModel && Number(config.loop?.gpu_count ?? 1) !== 1 ? text(`${adapterOnlyModel} 使用单卡训练，请将显卡数设为 1。`, `${adapterOnlyModel} trains on one GPU. Set the GPU count to 1.`) : undefined;
     case 'loop.distributed_strategy':
-      return adapterOnlyModel && config.loop?.distributed_strategy === 'fsdp' ? text(`${adapterOnlyModel} 不支持显存分片，请切换为数据并行并将显卡数设为 1。`, `${adapterOnlyModel} does not support memory sharding. Select data parallelism and set the GPU count to 1.`) : undefined;
+      return singleGpuModel && config.loop?.distributed_strategy === 'fsdp' ? text(`${adapterOnlyModel} 不支持显存分片，请切换为数据并行并将显卡数设为 1。`, `${adapterOnlyModel} does not support memory sharding. Select data parallelism and set the GPU count to 1.`) : undefined;
     case 'training.train_text_encoder':
       if (config.training?.task && config.training.task !== 'standard') return text('滑块和编辑训练使用冻结的文本编码器。', 'Slider and editing tasks use frozen text encoders.');
       return adapterOnlyModel ? text(`${adapterOnlyModel} 使用冻结的文本编码器，请关闭文本编码器训练。`, `${adapterOnlyModel} uses a frozen text encoder. Turn off text encoder training.`) : undefined;
@@ -342,7 +344,6 @@ export function contextHelp(path: string, context: FieldContext, options?: strin
         ? text('CPU 训练不启用自动混合精度。此选项用于支持混合精度的显卡训练。\n底模存储精度和导出精度分别设置。', 'CPU training does not use automatic mixed precision. This setting applies to GPU training on supported devices.\nBase-weight storage and export precision are configured separately.')
         : text('训练运算的自动混合精度，默认 BF16。\nFP16 需要显卡和模型支持。\n关闭只停用自动混合精度，不改变权重本身的精度；底模和导出文件的精度分别设置。\n可复现训练以参数检查显示的设置为准。', 'Automatic mixed precision for training, BF16 by default.\nFP16 needs GPU and model support.\nTurning it off disables only mixed precision, not weight precision; base-model and export precision are set separately.\nReproducible training uses the values the parameter check shows.');
     case 'loop.distributed_strategy':
-      if (family.name === 'moss_image') return text('MOSS-Image 使用单卡训练，显卡数设为 1。', 'MOSS-Image trains on one GPU; set the GPU count to 1.');
       return join([
         text('数据并行（DDP）：每张卡保留完整模型，并行处理不同数据，通常比单卡每秒处理更多图片；每卡仍需容纳完整模型，加速幅度取决于卡间通信和负载。', 'Data parallel (DDP): each GPU holds the whole model and processes different data in parallel, usually handling more images per second than one GPU. Each GPU must still fit the whole model; speedup depends on communication and workload.'),
         listed('fsdp') && text('显存分片（FSDP）：同样并行处理数据，将参数、梯度和优化器状态分摊到多卡以节省显存。相比 DDP 增加参数通信，同等卡数和批量下通常更慢，具体取决于模型和卡间带宽；显存够用时优先选 DDP。需要至少两张 Linux CUDA/DTK 显卡，并冻结文本编码器。', 'Sharded (FSDP): also processes data in parallel, while distributing parameters, gradients and optimizer states across GPUs to save memory. Extra parameter communication usually makes it slower than DDP with the same GPU count and batch size, depending on the model and interconnect bandwidth. Prefer DDP when memory is sufficient. Requires at least two Linux CUDA/DTK GPUs and frozen text encoders.'),

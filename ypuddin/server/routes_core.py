@@ -764,11 +764,12 @@ def config_plan(body: ConfigBody, c: ServiceContext = Depends(ctx)) -> dict[str,
     )
     from .supervisor import training_device_error
 
-    count = (result.get("distributed") or {}).get("world_size", 1)
+    distributed = result.get("distributed") or {}
+    count = distributed.get("world_size", 1)
     if gpu_error:
         result["errors"].append({"loc": "gpu_devices", "msg": gpu_error})
         result["ok"] = False
-    device_error = training_device_error(count, gpus)
+    device_error = training_device_error(count, gpus, strategy=distributed.get("strategy", "ddp"))
     if device_error:
         result["errors"].append({"loc": "loop.gpu_count", "msg": device_error})
         result["ok"] = False

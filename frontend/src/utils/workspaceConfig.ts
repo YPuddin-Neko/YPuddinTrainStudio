@@ -101,7 +101,19 @@ export function changeModelFamily(config: Record<string, any>, family: FamilyInf
     const basePrecisions = familyParameterOptions(family, 'memory.base_precision');
     if (basePrecisions?.length && !basePrecisions.includes(next.memory.base_precision)) next.memory.base_precision = 'auto';
     const mixedPrecisions = familyParameterOptions(family, 'loop.mixed_precision');
-    next.loop = { ...next.loop, gpu_count: 1, distributed_strategy: 'ddp' };
+    if (family.name === 'flux3') {
+      next.loop = { ...next.loop, gpu_count: 1, distributed_strategy: 'ddp' };
+    } else {
+      const gpuCounts = familyParameterOptions(family, 'loop.gpu_count');
+      const strategies = familyParameterOptions(family, 'loop.distributed_strategy');
+      const gpuCount = next.loop?.gpu_count ?? 1;
+      const strategy = next.loop?.distributed_strategy ?? 'ddp';
+      next.loop = {
+        ...next.loop,
+        gpu_count: gpuCounts && !gpuCounts.includes(String(gpuCount)) ? 1 : gpuCount,
+        distributed_strategy: strategies && !strategies.includes(strategy) ? 'ddp' : strategy,
+      };
+    }
     if (mixedPrecisions?.length && !mixedPrecisions.includes(next.loop.mixed_precision)) next.loop.mixed_precision = mixedPrecisions.includes('bf16') ? 'bf16' : mixedPrecisions[0];
   }
   if (family.objective !== 'ddpm') {

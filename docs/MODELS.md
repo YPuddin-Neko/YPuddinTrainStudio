@@ -82,7 +82,7 @@ DiT 推荐下载使用 Comfy-Org 的 `moss_image_base_bf16.safetensors` 单文�
 
 已有 Anima 的训练器 JSON 标签和 Danbooru TXT 标签可直接复用；最终文本由 MOSS-Image 的配套编码器处理，不自动转换成官方 JSON Layout，见 [JSON 标签](JSON_CAPTIONS.md#moss-image-标签复用)。
 
-运行环境需要 PyTorch 2.9 或更新版本，以及 Diffusers 0.40 或更新版本。MOSS 与 FLUX.3 共用的标准环境固定安装 Transformers 5.8.1；手工环境的模型能力检查以 5.8.1 为最低版本。支持单卡适配器训练及完整 DiT 全量微调，文本编码器和 VAE 保持冻结。适配器可用 LoRA、LoKr、LoHa、OrthoLoRA、T-LoRA 和 LyCORIS Full，T-LoRA 可按全局算法或逐层规则设置。注意力提供 SDPA 和 FlashAttention 2，梯度检查点可选关闭、开启或开启并卸载到内存。适配器训练可使用 FP8 底模存储和冻结模型块换出；两种训练方式均可使用 VAE 分块及符合条件的模型编译。源文件仍需符合上述 BF16 / FP32 格式要求，暂不支持文本编码器训练或多卡训练。具体组合限制见[精度与显存](TRAINING.md#精度与显存)，FA2 的批次条件见[注意力后端](ATTENTION.md#flux3-与-moss-image)，训练时间步与预览设置见[MOSS-Image 时间步](TRAINING.md#moss-image-时间步)。
+运行环境需要 PyTorch 2.9 或更新版本，以及 Diffusers 0.40 或更新版本。MOSS 与 FLUX.3 共用的标准环境固定安装 Transformers 5.8.1。手工环境的模型能力检查以 5.8.1 为最低版本。标准训练的适配器和完整 DiT 全量微调均可使用单卡、DDP 或 FSDP。文本编码器和 VAE 保持冻结。适配器可用 LoRA、LoKr、LoHa、OrthoLoRA、T-LoRA 和 LyCORIS Full。T-LoRA 可按全局算法或逐层规则设置。适配器 FSDP 限 LoRA 或 LoKr。注意力提供 SDPA 和 FlashAttention 2。适配器可使用 FP8 底模存储。梯度检查点、块换出、VAE 分块和编译按所选训练方式适用，源文件仍需符合上述 BF16 / FP32 格式要求。设备和组合限制见[多卡训练](MULTI_GPU.md)与[精度与显存](TRAINING.md#精度与显存)，FA2 的批次条件见[注意力后端](ATTENTION.md#flux3-与-moss-image)，训练时间步与预览设置见[MOSS-Image 时间步](TRAINING.md#moss-image-时间步)。
 
 ## 精度
 

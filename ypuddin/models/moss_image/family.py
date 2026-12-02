@@ -112,8 +112,6 @@ class MOSSImageFamily(ModelFamily):
              "MOSS-Image 编译需关闭梯度检查点。"),
             (cfg.training.train_text_encoder, "training.train_text_encoder", "MOSS-Image 文本编码器保持冻结。"),
             (cfg.memory.activation_checkpointing not in self.spec.checkpointing_modes, "memory.activation_checkpointing", "MOSS-Image 梯度检查点请选择关闭、开启或开启并卸载到内存。"),
-            (cfg.loop.distributed_strategy == "fsdp", "loop.distributed_strategy", "MOSS-Image 训练暂不支持显存分片。"),
-            (cfg.loop.gpu_count != 1, "loop.gpu_count", "MOSS-Image 当前支持单卡训练。"),
             (cfg.model.dtype == "fp16", "model.dtype", "MOSS-Image 主模型计算精度请选择 BF16 或 FP32。"),
             (cfg.memory.base_precision not in {"auto", "bf16", "fp32", "fp8_e4m3", "fp8_e5m2"}, "memory.base_precision", "MOSS-Image 底模精度请选择保留原精度、BF16、FP32、FP8 E4M3 或 FP8 E5M2。"),
             (cfg.loop.mixed_precision == "fp16", "loop.mixed_precision", "MOSS-Image 混合精度请选择 BF16 或关闭。"),

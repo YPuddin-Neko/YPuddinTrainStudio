@@ -21,8 +21,12 @@ with thinking enabled, truncation at 4096 tokens, and unpadded encoding per capt
 
 Sampling uses the official snapped Euler schedule (50 steps, shift 5, CFG 3 by
 default). The negative CFG branch skips main block 22. The text and image reference
-branches, additional SLG, text encoder training, and distributed training
-are not enabled.
+branches, additional SLG, and text encoder training are not enabled.
+
+Standard adapter and full-DiT training use the shared single-GPU, DDP and FSDP2
+paths. FSDP2 supports LoRA and LoKr adapters and requires an accelerator/runtime
+with parameter sharding support. See the [multi-GPU guide](../../../docs/MULTI_GPU.md)
+for device, precision, memory and batching requirements.
 
 Adapter training supports CUDA block swapping through `memory.blocks_to_swap`.
 Its memory layout includes text-refinement blocks followed by main DiT blocks;
@@ -45,7 +49,7 @@ initialization and its original factors are retained in complete training checkp
 Exports are ordinary LoRA for inference. Noise offset and multiresolution noise use the
 existing spatial-noise path before latent packing and cannot be enabled together.
 
-Single-device full training updates the complete DiT, including normalization,
+Full training updates the complete DiT, including normalization,
 text refinement, timestep and modulation parameters. The external text encoder and
 VAE stay frozen. Trainable parameters remain FP32, with optional BF16 mixed precision.
 Ordinary and EMA exports use native `diffusion_pytorch_model.safetensors` plus the

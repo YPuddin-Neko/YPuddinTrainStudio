@@ -20,6 +20,8 @@ FSDP 分摊模型与状态占用，适合单卡显存不足的配置。相比 DD
 | Windows CUDA | 支持，使用 Gloo | 不支持 |
 | MPS / CPU | 不支持 | 不支持 |
 
+MOSS-Image 5B 的标准训练支持 DDP 和 FSDP，包括适配器训练和主模型全量微调。文本编码器和 VAE 保持冻结。运行环境须同时满足 [MOSS-Image 模型要求](MODELS.md#moss-image-5b)。MOSS-Image 滑块训练使用单卡。
+
 ## 配置
 
 在“训练循环 → 设备与批量”设置“训练显卡数量”和“多卡训练方式”，再在启动区选择具体显卡或自动分配。

@@ -38,7 +38,7 @@
 | FLUX.3 Klein | Image Klein Base，原始 BF16 / FP32 权重 | Qwen3-VL-4B-Instruct |
 | MOSS-Image | Base，原始 BF16 / FP32 权重或 Comfy-Org Base BF16 单文件 | 配套 Qwen3.5-9B |
 
-Krea 2 Turbo 用于采样。FLUX.2 Klein 蒸馏版、KV 版及 FLUX.2 dev 不用于训练；FLUX.3 训练使用 Image Klein Base，不接受蒸馏版或 FP8／NVFP4 推理权重。FLUX.3 与 MOSS-Image 支持单卡适配器训练及完整 DiT 全量微调，外部文本编码器和 VAE 保持冻结；全量权重可保存为 BF16 或 FP32。各模型所需的 VAE、文件格式和加载限制见 [模型配置](docs/MODELS.md)。
+Krea 2 Turbo 用于采样。FLUX.2 Klein 蒸馏版、KV 版及 FLUX.2 dev 不用于训练；FLUX.3 训练使用 Image Klein Base，不接受蒸馏版或 FP8／NVFP4 推理权重。FLUX.3 与 MOSS-Image 支持单卡适配器训练及完整 DiT 全量微调，MOSS-Image 的标准训练还可使用 DDP 或 FSDP，外部文本编码器和 VAE 保持冻结；全量权重可保存为 BF16 或 FP32。各模型所需的 VAE、文件格式和加载限制见 [模型配置](docs/MODELS.md)。
 
 ### 语音模型
 
