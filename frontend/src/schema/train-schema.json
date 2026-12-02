@@ -2686,6 +2686,7 @@
               "came",
               "adamw_sf",
               "automagic",
+              "automagic3",
               "muon",
               "emosens"
             ],
@@ -2756,7 +2757,7 @@
             "advanced": true,
             "group": "optimizer",
             "order": 40,
-            "show_when": "optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','muon','emosens']"
+            "show_when": "optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','automagic3','muon','emosens']"
           }
         },
         "args": {
@@ -3249,12 +3250,12 @@
             "advanced": true,
             "group": "optimizer",
             "order": 350,
-            "show_when": "optimizer.type == 'automagic'"
+            "show_when": "optimizer.type in ['automagic','automagic3']"
           }
         },
         "min_lr": {
           "default": 1e-07,
-          "description": "逐元素自适应学习率的下限，默认 0.0000001；需不高于上限。",
+          "description": "自适应学习率能降到的最小值。",
           "exclusiveMinimum": 0,
           "title": "Min Lr",
           "type": "number",
@@ -3262,12 +3263,12 @@
             "advanced": true,
             "group": "optimizer",
             "order": 360,
-            "show_when": "optimizer.type == 'automagic'"
+            "show_when": "optimizer.type in ['automagic','automagic3']"
           }
         },
         "max_lr": {
           "default": 0.001,
-          "description": "逐元素自适应学习率的上限，默认 0.001；用于限制最大更新强度。",
+          "description": "自适应学习率能升到的最大值。",
           "exclusiveMinimum": 0,
           "title": "Max Lr",
           "type": "number",
@@ -3275,7 +3276,7 @@
             "advanced": true,
             "group": "optimizer",
             "order": 370,
-            "show_when": "optimizer.type == 'automagic'"
+            "show_when": "optimizer.type in ['automagic','automagic3']"
           }
         },
         "lr_bump": {
@@ -3301,7 +3302,21 @@
             "advanced": true,
             "group": "optimizer",
             "order": 390,
-            "show_when": "optimizer.type == 'automagic'"
+            "show_when": "optimizer.type in ['automagic','automagic3']"
+          }
+        },
+        "polarity_history": {
+          "default": 8,
+          "description": "每个参数记录最近多少次更新方向。窗口填满后参与本组投票，调整下一步学习率。较长的窗口反应更慢，占用更多显存。",
+          "maximum": 64,
+          "minimum": 2,
+          "title": "Polarity History",
+          "type": "integer",
+          "x-ui": {
+            "advanced": true,
+            "group": "optimizer",
+            "order": 395,
+            "show_when": "optimizer.type == 'automagic3'"
           }
         },
         "stopcoef": {
@@ -4804,6 +4819,58 @@
         "lr_bump",
         "clip_threshold"
       ]
+    },
+    "automagic3": {
+      "fixed": {
+        "scheduler.type": "constant",
+        "scheduler.warmup_steps": 0,
+        "scheduler.min_lr_ratio": 0,
+        "optimizer.kahan": false,
+        "optimizer.cpu_offload": false
+      },
+      "reason": {
+        "scheduler.type": {
+          "zh": "每组从设定的学习率起步，按更新方向的历史调整后续步长。",
+          "en": "Each group starts at its configured learning rate and adapts using its update direction history."
+        },
+        "scheduler.warmup_steps": {
+          "zh": "每组从设定的学习率起步，按更新方向的历史调整后续步长。",
+          "en": "Each group starts at its configured learning rate and adapts using its update direction history."
+        },
+        "scheduler.min_lr_ratio": {
+          "zh": "每组从设定的学习率起步，按更新方向的历史调整后续步长。",
+          "en": "Each group starts at its configured learning rate and adapts using its update direction history."
+        },
+        "optimizer.kahan": {
+          "zh": "当前优化器已有自己的状态与精度处理，不支持叠加此补偿。",
+          "en": "This optimizer manages its own states and precision; the additional Kahan wrapper is unsupported."
+        },
+        "optimizer.cpu_offload": {
+          "zh": "优化器 CPU 卸载需要 AdamW。",
+          "en": "CPU optimizer offload requires AdamW."
+        }
+      },
+      "defaults": {
+        "optimizer.lr": 1e-06,
+        "optimizer.min_lr": 1e-08,
+        "optimizer.max_lr": 1000.0,
+        "optimizer.eps": 1e-30,
+        "optimizer.beta2": 0.999,
+        "optimizer.clip_threshold": 1.0,
+        "optimizer.polarity_history": 8,
+        "optimizer.weight_decay": 0.0
+      },
+      "typed_fields": [
+        "beta2",
+        "min_lr",
+        "max_lr",
+        "clip_threshold",
+        "polarity_history"
+      ],
+      "aliases": [
+        "ypuddin.optim.automagic3.Automagic3"
+      ],
+      "conditional": []
     },
     "adamw_sf": {
       "fixed": {

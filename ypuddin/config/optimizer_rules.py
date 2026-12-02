@@ -43,6 +43,7 @@ PPSF_FIELDS = (
     "use_focus",
 )
 AUTOMAGIC_FIELDS = ("beta2", "min_lr", "max_lr", "lr_bump", "clip_threshold")
+AUTOMAGIC3_FIELDS = ("beta2", "min_lr", "max_lr", "clip_threshold", "polarity_history")
 MUON_FIELDS = ("momentum", "nesterov", "ns_steps", "aux_lr_ratio")
 EMOSENS_FIELDS = ("stopcoef", "use_shadow", "notify")
 
@@ -59,6 +60,7 @@ def optimizer_key(name: str) -> str:
         "prodigyplus.prodigyplusschedulefree": "prodigy_plus_sf",
         "prodigyplus.prodigy_plus_schedulefree.prodigyplusschedulefree": "prodigy_plus_sf",
         "ypuddin.optim.automagic.automagic": "automagic",
+        "ypuddin.optim.automagic3.automagic3": "automagic3",
         "ypuddin.optim.muon.muon": "muon",
         "ypuddin.optim.emosens.emosens": "emosens",
         "schedulefree.adamwschedulefree": "adamw_sf",
@@ -72,6 +74,7 @@ def optimizer_specific_fields(name: str) -> tuple[str, ...]:
         "prodigy": PRODIGY_FIELDS,
         "prodigy_plus_sf": PPSF_FIELDS,
         "automagic": AUTOMAGIC_FIELDS,
+        "automagic3": AUTOMAGIC3_FIELDS,
         "muon": MUON_FIELDS,
         "emosens": EMOSENS_FIELDS,
     }.get(optimizer_key(name), ())
@@ -156,6 +159,22 @@ def optimizer_capabilities() -> dict[str, Any]:
         {k: _KAHAN_REASON if k == "optimizer.kahan" else auto_reason for k in _schedule_free()["fixed"]}
     )
     auto["defaults"] = {"optimizer.eps": 1e-30, "optimizer.grad_clip_norm": 0}
+    auto3 = _schedule_free()
+    auto3_reason = _reason(
+        "每组从设定的学习率起步，按更新方向的历史调整后续步长。",
+        "Each group starts at its configured learning rate and adapts using its update direction history.",
+    )
+    auto3["reason"].update({k: auto3_reason for k in auto3["fixed"] if k.startswith("scheduler.")})
+    auto3["fixed"]["optimizer.cpu_offload"] = False
+    auto3["reason"]["optimizer.cpu_offload"] = _reason("优化器 CPU 卸载需要 AdamW。", "CPU optimizer offload requires AdamW.")
+    auto3["defaults"] = {
+        "optimizer.lr": 1e-6, "optimizer.min_lr": 1e-8, "optimizer.max_lr": 1e3, "optimizer.eps": 1e-30,
+        "optimizer.beta2": 0.999, "optimizer.clip_threshold": 1.0, "optimizer.polarity_history": 8,
+        "optimizer.weight_decay": 0.0,
+    }
+    auto3["typed_fields"] = list(AUTOMAGIC3_FIELDS)
+    auto3["aliases"] = ["ypuddin.optim.automagic3.Automagic3"]
+    auto3["conditional"] = []
     emo = _adaptive()
     del emo["fixed"]["optimizer.lr"]
     del emo["reason"]["optimizer.lr"]
@@ -195,6 +214,7 @@ def optimizer_capabilities() -> dict[str, Any]:
         "prodigy": prodigy,
         "prodigy_plus_sf": ppsf,
         "automagic": auto,
+        "automagic3": auto3,
         "adamw_sf": {
             **_schedule_free(),
             "defaults": {},

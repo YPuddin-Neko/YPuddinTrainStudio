@@ -794,6 +794,7 @@ class OptimizerConfig(_Strict):
                     "came",
                     "adamw_sf",
                     "automagic",
+                    "automagic3",
                     "muon",
                     "emosens",
                 ],
@@ -830,7 +831,7 @@ class OptimizerConfig(_Strict):
             "optimizer",
             advanced=True,
             order=40,
-            show_when="optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','muon','emosens']",
+            show_when="optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','automagic3','muon','emosens']",
         ),
     )
     args: dict[str, Any] = F(
@@ -1060,21 +1061,21 @@ class OptimizerConfig(_Strict):
         ge=0,
         lt=1,
         help="平滑梯度大小估计，默认 0.999。数值越大，越看重较长的历史，对变化反应更慢。",
-        ui_=ui("optimizer", advanced=True, order=350, show_when="optimizer.type == 'automagic'"),
+        ui_=ui("optimizer", advanced=True, order=350, show_when="optimizer.type in ['automagic','automagic3']"),
     )
 
     min_lr: float = F(
         1e-7,
         gt=0,
-        help="逐元素自适应学习率的下限，默认 0.0000001；需不高于上限。",
-        ui_=ui("optimizer", advanced=True, order=360, show_when="optimizer.type == 'automagic'"),
+        help="自适应学习率能降到的最小值。",
+        ui_=ui("optimizer", advanced=True, order=360, show_when="optimizer.type in ['automagic','automagic3']"),
     )
 
     max_lr: float = F(
         1e-3,
         gt=0,
-        help="逐元素自适应学习率的上限，默认 0.001；用于限制最大更新强度。",
-        ui_=ui("optimizer", advanced=True, order=370, show_when="optimizer.type == 'automagic'"),
+        help="自适应学习率能升到的最大值。",
+        ui_=ui("optimizer", advanced=True, order=370, show_when="optimizer.type in ['automagic','automagic3']"),
     )
 
     lr_bump: float = F(
@@ -1088,7 +1089,13 @@ class OptimizerConfig(_Strict):
         1.0,
         gt=0,
         help="Automagic 内部更新归一化阈值，默认 1；与训练器的全局梯度裁剪不同。",
-        ui_=ui("optimizer", advanced=True, order=390, show_when="optimizer.type == 'automagic'"),
+        ui_=ui("optimizer", advanced=True, order=390, show_when="optimizer.type in ['automagic','automagic3']"),
+    )
+
+    polarity_history: int = F(
+        8, ge=2, le=64,
+        help="每个参数记录最近多少次更新方向。窗口填满后参与本组投票，调整下一步学习率。较长的窗口反应更慢，占用更多显存。",
+        ui_=ui("optimizer", advanced=True, order=395, show_when="optimizer.type == 'automagic3'"),
     )
 
     stopcoef: float = F(
@@ -1137,6 +1144,7 @@ class OptimizerConfig(_Strict):
             "came",
             "adamw_sf",
             "automagic",
+            "automagic3",
             "muon",
             "emosens",
         }
@@ -1155,6 +1163,8 @@ class OptimizerConfig(_Strict):
         if args.get("fused_back_pass"):
             raise ValueError("optimizer.args.fused_back_pass is not implemented; use normal optimizer steps")
         args.pop("fused_back_pass", None)
+        if key == "automagic3" and args.get("fused") is False:
+            args.pop("fused")
         migrated = ({"lr", "weight_decay"} if key in known else set()) | set(optimizer_specific_fields(key))
         if key in {
             "adamw",
@@ -1170,7 +1180,7 @@ class OptimizerConfig(_Strict):
             "emosens",
         }:
             migrated.add("betas")
-        if key in {"adamw", "adam", "adamw8bit", "adamw_sf", "prodigy", "prodigy_plus_sf", "automagic", "muon", "emosens"}:
+        if key in {"adamw", "adam", "adamw8bit", "adamw_sf", "prodigy", "prodigy_plus_sf", "automagic", "automagic3", "muon", "emosens"}:
             migrated.add("eps")
         for name in migrated & args.keys():
             legacy = args.pop(name)
@@ -1213,6 +1223,13 @@ class OptimizerConfig(_Strict):
     @model_validator(mode="after")
     def _optimizer_combinations(self) -> OptimizerConfig:
         key = optimizer_key(self.type)
+        if key == "automagic3":
+            if self.kahan or self.cpu_offload:
+                raise ValueError("Automagic v3 requires Kahan and CPU optimizer offload to be disabled")
+            if self.args:
+                raise ValueError("Automagic v3 uses a normal optimizer step and its dedicated configuration fields")
+            if self.min_lr > self.max_lr:
+                raise ValueError("Automagic v3 requires min_lr <= max_lr")
         if key == "emosens":
             if self.kahan or self.cpu_offload:
                 raise ValueError("EmoSens uses FP32 optimizer state; disable Kahan and optimizer CPU offload")

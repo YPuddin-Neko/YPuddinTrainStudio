@@ -7949,13 +7949,13 @@ export interface components {
             beta2: number;
             /**
              * Min Lr
-             * @description 逐元素自适应学习率的下限，默认 0.0000001；需不高于上限。
+             * @description 自适应学习率能降到的最小值。
              * @default 1e-7
              */
             min_lr: number;
             /**
              * Max Lr
-             * @description 逐元素自适应学习率的上限，默认 0.001；用于限制最大更新强度。
+             * @description 自适应学习率能升到的最大值。
              * @default 0.001
              */
             max_lr: number;
@@ -7971,6 +7971,12 @@ export interface components {
              * @default 1
              */
             clip_threshold: number;
+            /**
+             * Polarity History
+             * @description 每个参数记录最近多少次更新方向。窗口填满后参与本组投票，调整下一步学习率。较长的窗口反应更慢，占用更多显存。
+             * @default 8
+             */
+            polarity_history: number;
             /**
              * Stopcoef
              * @description EmoSens 稳定状态提示的损失阈值，默认 0.04；同时满足内部状态条件时提示，不会自动结束训练。

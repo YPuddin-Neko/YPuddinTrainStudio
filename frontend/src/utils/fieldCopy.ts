@@ -142,6 +142,7 @@ export const FIELD_HINTS: Record<string, Copy> = {
   'optimizer.min_lr': ['自适应学习率的最小值。', 'Lowest adaptive learning rate.'],
   'optimizer.max_lr': ['自适应学习率的最大值。', 'Highest adaptive learning rate.'],
   'optimizer.lr_bump': ['每次调整学习率的幅度。', 'Size of each learning-rate adjustment.'],
+  'optimizer.polarity_history': ['用于调整学习率的梯度符号记录数，默认 8。', 'Number of gradient signs used to adjust rates. Default: 8.'],
   'optimizer.clip_threshold': ['限制单次更新的幅度，默认 1。', 'Caps the size of each update; default 1.'],
   'optimizer.stopcoef': ['稳定提示使用的损失阈值，默认 0.04。', 'Loss threshold for the stability notification. Default 0.04.'],
 

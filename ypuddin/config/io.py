@@ -14,6 +14,7 @@ import tomli_w
 from pydantic import BaseModel
 
 from .intervals import normalize_legacy_intervals, project_legacy_intervals
+from .optimizer_rules import optimizer_key
 from .schema import TrainConfig
 
 if sys.version_info >= (3, 11):
@@ -248,6 +249,9 @@ def _fingerprint(
 ) -> dict[str, Any]:
     """The hashed form: legacy settings at their legacy value are left out, except ``kept`` ones."""
     data = project_legacy_intervals(config.to_dict() if isinstance(config, TrainConfig) else config)
+    optimizer = data.get("optimizer")
+    if isinstance(optimizer, Mapping) and optimizer_key(optimizer.get("type", "adamw")) != "automagic3":
+        data["optimizer"] = {k: v for k, v in optimizer.items() if k != "polarity_history"}
     objective = data.get("objective")
     if isinstance(objective, Mapping):
         objective = dict(objective)

@@ -131,8 +131,9 @@ function learningRateHelp(groups: string[], algo: unknown, optimizer: unknown, t
   if (has('backbone')) lines.push(text('backbone：主模型。', 'backbone: the main model.'));
   if (has('text_encoder')) lines.push(text('text_encoder：文本编码器。', 'text_encoder: the text encoder.'));
   if (has('text_encoder_2')) lines.push(text('text_encoder_2：第二个文本编码器。', 'text_encoder_2: the second text encoder.'));
-  const key = typeof optimizer === 'string' ? optimizer.toLowerCase() : '';
+  const key = typeof optimizer === 'string' ? optimizer.trim().toLowerCase() : '';
   const adaptive = key.includes('prodigy') ? text('Prodigy 会自动调整学习率，这里是调整后的实际值。', 'Prodigy adjusts these rates itself; these are the rates it uses.')
+    : key === 'automagic3' ? text('Automagic v3 按参数组调整学习率，这里显示本次更新各组实际使用的值。', 'Automagic v3 adjusts learning rates by group. These are the rates each group used for this update.')
     : key.includes('automagic') ? text('Automagic 会逐个参数调整学习率，这里是平均值。', 'Automagic adjusts the rate of each parameter; these are the means.')
     : key === 'emosens' ? text('EmoSens 根据训练损失调整学习率，这里显示所有参数组共用的实际值。', 'EmoSens adjusts the learning rate based on training loss. This is the rate used by all parameter groups.') : '';
   if (!lines.length && !adaptive) return undefined;
@@ -597,7 +598,7 @@ export default function JobDetail() {
   const optimizer = imageTraining && typeof configuredOptimizer === 'string' ? configuredOptimizer.trim().toLowerCase() : '';
   const optimizerLabel = optimizer && configOptionLabel('optimizer.type', optimizer, true);
   const configuredScheduler = configSnapshot?.scheduler?.type;
-  const scheduler = optimizer !== 'emosens' && typeof configuredScheduler === 'string' ? configuredScheduler.trim() : '';
+  const scheduler = optimizer !== 'emosens' && optimizer !== 'automagic3' && typeof configuredScheduler === 'string' ? configuredScheduler.trim() : '';
   const schedulerLabel = scheduler && configOptionLabel('scheduler.type', scheduler, true);
   const shortScheduler = scheduler === 'cosine' ? 'Cos' : schedulerLabel;
   const doraLabel = configSnapshot?.adapter?.dora === true || doraRate != null ? 'DoRA' : '';

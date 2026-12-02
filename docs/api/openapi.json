@@ -26536,6 +26536,7 @@
                 "came",
                 "adamw_sf",
                 "automagic",
+                "automagic3",
                 "muon",
                 "emosens"
               ],
@@ -26606,7 +26607,7 @@
               "advanced": true,
               "group": "optimizer",
               "order": 40,
-              "show_when": "optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','muon','emosens']"
+              "show_when": "optimizer.type in ['adamw','adam','adamw8bit','adamw_sf','prodigy','prodigy_plus_sf','automagic','automagic3','muon','emosens']"
             }
           },
           "args": {
@@ -27097,33 +27098,33 @@
               "advanced": true,
               "group": "optimizer",
               "order": 350,
-              "show_when": "optimizer.type == 'automagic'"
+              "show_when": "optimizer.type in ['automagic','automagic3']"
             }
           },
           "min_lr": {
             "type": "number",
             "exclusiveMinimum": 0.0,
             "title": "Min Lr",
-            "description": "逐元素自适应学习率的下限，默认 0.0000001；需不高于上限。",
+            "description": "自适应学习率能降到的最小值。",
             "default": 1e-07,
             "x-ui": {
               "advanced": true,
               "group": "optimizer",
               "order": 360,
-              "show_when": "optimizer.type == 'automagic'"
+              "show_when": "optimizer.type in ['automagic','automagic3']"
             }
           },
           "max_lr": {
             "type": "number",
             "exclusiveMinimum": 0.0,
             "title": "Max Lr",
-            "description": "逐元素自适应学习率的上限，默认 0.001；用于限制最大更新强度。",
+            "description": "自适应学习率能升到的最大值。",
             "default": 0.001,
             "x-ui": {
               "advanced": true,
               "group": "optimizer",
               "order": 370,
-              "show_when": "optimizer.type == 'automagic'"
+              "show_when": "optimizer.type in ['automagic','automagic3']"
             }
           },
           "lr_bump": {
@@ -27149,7 +27150,21 @@
               "advanced": true,
               "group": "optimizer",
               "order": 390,
-              "show_when": "optimizer.type == 'automagic'"
+              "show_when": "optimizer.type in ['automagic','automagic3']"
+            }
+          },
+          "polarity_history": {
+            "type": "integer",
+            "maximum": 64.0,
+            "minimum": 2.0,
+            "title": "Polarity History",
+            "description": "每个参数记录最近多少次更新方向。窗口填满后参与本组投票，调整下一步学习率。较长的窗口反应更慢，占用更多显存。",
+            "default": 8,
+            "x-ui": {
+              "advanced": true,
+              "group": "optimizer",
+              "order": 395,
+              "show_when": "optimizer.type == 'automagic3'"
             }
           },
           "stopcoef": {

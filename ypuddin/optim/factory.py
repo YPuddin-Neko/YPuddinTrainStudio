@@ -32,6 +32,7 @@ _BUILTIN: dict[str, str] = {
     "came": "pytorch_optimizer.CAME",
     "adamw_sf": "schedulefree.AdamWScheduleFree",
     "automagic": "ypuddin.optim.automagic.Automagic",
+    "automagic3": "ypuddin.optim.automagic3.Automagic3",
     "muon": "ypuddin.optim.muon.Muon",
     "emosens": "ypuddin.optim.emosens.EmoSens",
 }
@@ -103,7 +104,7 @@ def build_optimizer(cfg: OptimizerConfig, param_groups: list[dict[str, Any]]) ->
         # The shared beta control has two values; CAME additionally requires
         # its confidence-statistic decay (the upstream default is 0.9999).
         kwargs["betas"] = (*cfg.betas, 0.9999)
-    if key in ("adamw", "adam", "adamw8bit", "adamw_sf", "prodigy", "prodigy_plus_sf", "automagic", "muon", "emosens"):
+    if key in ("adamw", "adam", "adamw8bit", "adamw_sf", "prodigy", "prodigy_plus_sf", "automagic", "automagic3", "muon", "emosens"):
         kwargs["eps"] = cfg.eps
     if key == "adafactor":
         kwargs.update({"scale_parameter": False, "relative_step": False, "warmup_init": False})
@@ -162,12 +163,12 @@ def is_schedule_free(cfg: OptimizerConfig) -> bool:
 
 def manages_learning_rate(cfg: OptimizerConfig) -> bool:
     """Whether the optimizer must run without an external LR scheduler."""
-    return optimizer_key(cfg.type) in {"automagic", "emosens"} or is_schedule_free(cfg)
+    return optimizer_key(cfg.type) in {"automagic", "automagic3", "emosens"} or is_schedule_free(cfg)
 
 
 def optimizer_rate_snapshot(optimizer: Optimizer) -> list[dict[str, Any]]:
     """Capture scalar group settings before optimizers advance their D estimates."""
-    keys = ("lr", "d", "shared_d", "split_groups", "split_groups_mean", "betas", "use_bias_correction", "k")
+    keys = ("lr", "current_lr", "d", "shared_d", "split_groups", "split_groups_mean", "betas", "use_bias_correction", "k")
     return [{key: group[key] for key in keys if key in group} for group in optimizer.param_groups]
 
 
@@ -191,7 +192,9 @@ def optimizer_learning_rates(
         for index, group in enumerate(optimizer.param_groups):
             source = before_step[index] if before_step is not None else group
             rate = float(source["lr"])
-            if key == "prodigy":
+            if key == "automagic3":
+                rate = float(source["current_lr"])
+            elif key == "prodigy":
                 rate *= float(source.get("d", 0))
                 if source.get("use_bias_correction"):
                     beta1, beta2 = source["betas"]
@@ -226,7 +229,10 @@ def optimizer_hyperparameter_snapshot(cfg: OptimizerConfig, optimizer: Optimizer
     if optimizer_key(cfg.type) == "muon":
         keys.update({"muon_role", "param_names", "muon_base_lr"})
     # A scheduler changes group.lr; its initial_lr remains the requested base.
-    keys.discard("lr")
+    if optimizer_key(cfg.type) == "automagic3":
+        keys.add("lr")
+    else:
+        keys.discard("lr")
     return [{key: deepcopy(group[key]) for key in keys if key in group} for group in optimizer.param_groups]
 
 

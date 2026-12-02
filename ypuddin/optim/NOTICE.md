@@ -27,6 +27,14 @@ Changes made for this trainer:
   rejected, closures enable autograd, and reporting returns element-weighted
   mean adaptive learning rates rather than the initial learning rate.
 
+Automagic v3 in `automagic3.py` adapts the non-fused algorithm from
+[AI Toolkit at cfdc9033a64a17d9ae48eb7d3a5e4360b9e51650](https://github.com/ostris/ai-toolkit/blob/cfdc9033a64a17d9ae48eb7d3a5e4360b9e51650/toolkit/optimizers/automagic3.py),
+under the same MIT license. The trainer accumulates, reduces and clips gradients before
+the optimizer step. One FP32 rate per parameter group also applies to newly active parameters.
+Distributed replicas share stochastic rounding draws. Checkpoints preserve the group rate
+and the bit-packed sign history.
+
+
 ## MIT License
 
 Copyright (c) 2024 Ostris, LLC

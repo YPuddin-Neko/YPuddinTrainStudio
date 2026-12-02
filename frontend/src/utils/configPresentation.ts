@@ -86,6 +86,7 @@ const labels: Record<string, string> = {
   'optimizer.use_orthograd': 'OrthoGrad 梯度方向处理', 'optimizer.use_focus': 'FOCUS 更新方式',
   'optimizer.beta2': '梯度大小平滑（β2）', 'optimizer.min_lr': '自适应学习率下限',
   'optimizer.max_lr': '自适应学习率上限', 'optimizer.lr_bump': '学习率调整增量',
+  'optimizer.polarity_history': '梯度符号历史窗口',
   'optimizer.clip_threshold': '更新幅度保护阈值',
   'optimizer.stopcoef': '稳定提示阈值 [EmoSens]', 'optimizer.use_shadow': '影子权重混合', 'optimizer.notify': '记录稳定提示',
   'scheduler.type': '学习率调度', 'scheduler.warmup_steps': '预热步数 / 比例', 'scheduler.min_lr_ratio': '最低学习率比例',
@@ -181,6 +182,7 @@ export function configFieldLabel(path: string, fallback: string, english = false
       stochastic_rounding: 'Stochastic low-precision rounding', weight_decay_by_lr: 'Scale decay with the learning rate', use_schedulefree: 'Schedule-Free weight averaging',
       use_speed: 'SPEED step estimation', use_cautious: 'Cautious direction filtering', use_grams: 'Grams direction adjustment', use_adopt: 'ADOPT updates', use_orthograd: 'OrthoGrad directions', use_focus: 'FOCUS updates',
       beta2: 'Gradient-size smoothing (β2)', min_lr: 'Adaptive learning-rate minimum', max_lr: 'Adaptive learning-rate maximum', lr_bump: 'Learning-rate increment', clip_threshold: 'Normalized update clipping threshold',
+      polarity_history: 'Gradient sign history',
       stopcoef: 'Stability notification threshold [EmoSens]', use_shadow: 'Shadow weight mixing', notify: 'Log stability notification',
     };
     return optimizerLabels[path.slice(10)] || fallback;
@@ -249,7 +251,28 @@ export function configFieldHelp(path: string, fallback: string | undefined, engl
   if (path === 'optimizer.lr' && optimizerType === 'emosens') return english
     ? 'Sets the initial scale. EmoSens uses training loss to adjust the learning rate shared by all groups. SDXL defaults to 1 for adapters and 0.1 for full fine-tuning. Other model families default to 0.1 for adapters and 0.01 for full fine-tuning.'
     : '设置初始尺度。EmoSens 根据训练损失调整各组共用的实际学习率。SDXL 的适配器训练和全量微调默认值分别为 1 和 0.1，其他模型系列分别为 0.1 和 0.01。';
-  if (path === 'optimizer.args' && (optimizerType === 'muon' || optimizerType === 'emosens')) {
+  if (optimizerType === 'automagic3') {
+    if (path === 'optimizer.lr') return english
+      ? 'Each group starts at this rate unless it has an override. Set a group’s rate to 0 to freeze it.'
+      : '各参数组默认从这个值开始，也可单独设置。参数组学习率设为 0 时保持冻结。';
+    if (path === 'optimizer.min_lr') return english
+      ? 'Sets the lower bound for each group’s adaptive rate. Default: 1e-8. Groups set to 0 stay frozen.'
+      : '限制各参数组自动调整后的最低学习率，默认 1e-8。学习率为 0 的组保持冻结。';
+    if (path === 'optimizer.max_lr') return english
+      ? 'Sets the upper bound for each group’s adaptive rate. Default: 1000.'
+      : '限制各参数组自动调整后的最高学习率，默认 1000。';
+    if (path === 'optimizer.polarity_history') return english
+      ? 'Counts only updates in which a parameter receives a gradient. A parameter starts contributing when its history reaches this length. The new group rate is used on the next update.'
+      : '只统计参数实际收到梯度的更新。达到窗口长度后，该参数才参与学习率调整。调整后的组学习率从下一次更新起生效。';
+    if (path === 'optimizer.clip_threshold') return english
+      ? 'Clips normalized updates by root mean square first, then by individual element. External gradient clipping applies to the input gradients.'
+      : '先按均方根裁剪归一化后的更新，再逐元素裁剪。外部梯度裁剪单独作用于输入梯度。';
+  }
+  if (!english && optimizerType === 'automagic') {
+    if (path === 'optimizer.min_lr') return '逐元素自适应学习率的下限，默认 0.0000001；需不高于上限。';
+    if (path === 'optimizer.max_lr') return '逐元素自适应学习率的上限，默认 0.001；用于限制最大更新强度。';
+  }
+  if (path === 'optimizer.args' && optimizerType && ['muon', 'emosens', 'automagic3'].includes(optimizerType)) {
     const name = configOptionLabel('optimizer.type', optimizerType, english);
     return english
       ? `${name} uses dedicated parameter controls. Correct conflicting imported values or remove unsupported arguments.`
@@ -310,7 +333,7 @@ export function configFieldHelp(path: string, fallback: string | undefined, engl
 }
 
 export function configFieldHint(path: string, english = false, optimizerType?: string, scheduleFree = false, dataset?: {resolution_mode?:string;native_overflow?:string;crop_anchor?:string}) {
-  if (path === 'optimizer.args' && (optimizerType === 'muon' || optimizerType === 'emosens')) return english
+  if (path === 'optimizer.args' && ['muon', 'emosens', 'automagic3'].includes(optimizerType ?? '')) return english
     ? 'Resolve conflicting values or remove unsupported arguments.'
     : '请调整冲突值或移除不支持的参数。';
   const cropHints: Record<string,[string,string]> = {
@@ -327,7 +350,12 @@ export function configFieldHint(path: string, english = false, optimizerType?: s
   const dynamic: Record<string, [string, string]> = {
     'optimizer.lr': optimizerType === 'emosens'
       ? ['设置初始尺度。训练中的实际学习率由 EmoSens 调整。', 'Sets the initial scale. EmoSens adjusts the learning rate during training.']
+      : optimizerType === 'automagic3'
+      ? ['设置起始值，训练时按参数组自动调整。', 'Sets the initial rate. Each group adapts during training.']
       : FIELD_HINTS['optimizer.lr'],
+    'optimizer.group_lr': optimizerType === 'automagic3'
+      ? ['可单独设置各组的起始学习率。', 'Sets initial learning rates for individual groups.']
+      : FIELD_HINTS['optimizer.group_lr'],
     'dataset.crop_anchor': cropHints[dataset?.crop_anchor || 'center'],
     'dataset.resolution_mode': dataset?.resolution_mode === 'native'
       ? dataset.native_overflow === 'error'
@@ -414,7 +442,7 @@ export function configOptionLabel(path: string, option: string, english = false,
     'sampling.adapter_merge_dtype': { auto:['自动（跟随底模）', 'Auto (follow base model)'], bf16:['BF16', 'BF16'], fp16:['FP16', 'FP16'], fp32:['FP32', 'FP32'] },
     'sampling.noise': { comfyui:['ComfyUI', 'ComfyUI'], a1111:['A1111 WebUI', 'A1111 WebUI'] },
     'sampling.scheduler': { uniform:['均匀', 'Uniform'], simple:['简单', 'Simple'], sgm_uniform:['SGM 均匀', 'SGM Uniform'], normal:['常规', 'Normal'] },
-    'optimizer.type': {adamw:['AdamW','AdamW'],adam:['Adam','Adam'],sgd:['SGD','SGD'],adamw8bit:['AdamW 8-bit','AdamW 8-bit'],lion:['Lion','Lion'],lion8bit:['Lion 8-bit','Lion 8-bit'],prodigy:['Prodigy','Prodigy'],prodigy_plus_sf:['Prodigy Plus Schedule-Free','Prodigy Plus Schedule-Free'],automagic:['Automagic','Automagic'],adafactor:['Adafactor','Adafactor'],came:['CAME','CAME'],adamw_sf:['AdamW Schedule-Free','AdamW Schedule-Free'],muon:['Muon','Muon'],emosens:['EmoSens','EmoSens']},
+    'optimizer.type': {adamw:['AdamW','AdamW'],adam:['Adam','Adam'],sgd:['SGD','SGD'],adamw8bit:['AdamW 8-bit','AdamW 8-bit'],lion:['Lion','Lion'],lion8bit:['Lion 8-bit','Lion 8-bit'],prodigy:['Prodigy','Prodigy'],prodigy_plus_sf:['Prodigy Plus Schedule-Free','Prodigy Plus Schedule-Free'],automagic:['Automagic v1','Automagic v1'],automagic3:['Automagic v3','Automagic v3'],adafactor:['Adafactor','Adafactor'],came:['CAME','CAME'],adamw_sf:['AdamW Schedule-Free','AdamW Schedule-Free'],muon:['Muon','Muon'],emosens:['EmoSens','EmoSens']},
     'dataset.native_batch_mode': { physical: ['真实合批', 'Physical'], area: ['按面积拆微批', 'Area'] },
     'dataset.native_max_pixels_mode': {auto: ['自动分辨率优先', 'Auto, resolution first'], auto_vram: ['自动显存优先', 'Auto, VRAM first'], custom: ['自定义', 'Custom']},
     'dataset.resolution_mode': { bucket: ['按设定分辨率训练', 'Bucket'], native: ['按原图尺寸训练', 'Native'] },

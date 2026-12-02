@@ -61,7 +61,7 @@ def optimizer_memory_breakdown(
         result["state_layout_kind"] = "cpu_offload_separate"
         return result
     supported = {"adam", "adamw", "sgd", "lion", "adamw8bit", "lion8bit", "adafactor",
-                 "came", "automagic", "prodigy", "prodigy_plus_sf", "adamw_sf", "muon", "emosens"}
+                 "came", "automagic", "automagic3", "prodigy", "prodigy_plus_sf", "adamw_sf", "muon", "emosens"}
     if key not in supported:
         return {**result, "state_bytes": None, "step_workspace_bytes": None,
                 "state_kind": "unknown", "workspace_kind": "unknown", "unknowns": ["optimizer_class"]}
@@ -106,6 +106,9 @@ def optimizer_memory_breakdown(
         if group["params"]:
             nonempty_groups += 1
             nonempty_group_indices.append(group_index)
+        if key == "automagic3":
+            state += 4
+            record("current_lr", (), torch.float32, scope="group", owner_group=group_index, owner_parameter=None)
         # Shared parameter objects own one optimizer state, even if repeated.
         parameters = []
         for parameter_index, p in enumerate(group["params"]):
@@ -238,6 +241,23 @@ def optimizer_memory_breakdown(
                 cast = n * 4 if low_precision else 0
                 workspace = max(workspace, previous_live + cast + n * 4)
                 previous_live = cast + n * 4
+            elif key == "automagic3":
+                if group.get("lr", cfg.lr) == 0:
+                    continue
+                history = group.get("polarity_history", cfg.polarity_history)
+                width = (n + 7) // 8
+                state += history * width
+                parameter_record("sign_history", (history, width), torch.uint8)
+                if len(shape) >= 2:
+                    state += _factored_elements(shape) * element
+                    parameter_record("exp_avg_sq_row", shape[:-1])
+                    parameter_record("exp_avg_sq_col", shape[:-2] + shape[-1:])
+                else:
+                    state += size
+                    parameter_record("exp_avg_sq")
+                # FP32 directions, vote weights and stochastic write-back reuse
+                # one parameter's workspace; history comparisons stay bit-packed.
+                workspace = max(workspace, 32 * n + 8 * width + 128)
             elif key == "automagic":
                 if group.get("lr", cfg.lr) == 0:
                     continue

@@ -1127,7 +1127,7 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
     const lockedSwitch = switchLock(fullPathKey, value, family, english);
     const computeManaged: {value: unknown; label?: string; reason: string; tag?: string} | null = layerLock ?? lockedSwitch ?? trainingComputeManagedField(activeComputePolicy, fullPathKey, english);
     const fieldValue = computeManaged ? computeManaged.value : getNestedValue(value, path) !== undefined ? getNestedValue(value, path) : prop.default;
-    const dedicatedOptimizerArgs = fullPathKey === 'optimizer.args' && ['muon', 'emosens'].includes(value.optimizer?.type);
+    const dedicatedOptimizerArgs = fullPathKey === 'optimizer.args' && ['muon', 'emosens', 'automagic3'].includes(value.optimizer?.type);
     if (dedicatedOptimizerArgs && fieldValue && typeof fieldValue === 'object' && !Array.isArray(fieldValue) && Object.keys(fieldValue).length === 0) return null;
     const groupName = ui.group || (parentPath.length > 0 ? parentPath[0] : 'default');
     const compactField = compact || groupName === 'adapter';
@@ -1138,7 +1138,7 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
     const optimizerReason = parentPath[0] === 'scheduler' ? undefined : optimizerManagedReason(schema, value, fullPathKey, english);
     const managedReason = computeManaged?.reason || trainingManagedReason(value, fullPathKey, english) || optimizerReason;
     if (optimizerReason && (['optimizer.kahan', 'optimizer.group_lr', 'adapter.lr_scale'].includes(fullPathKey)
-      || (fullPathKey === 'optimizer.cpu_offload' && value.optimizer?.type === 'emosens')) && !errorItem) return null;
+      || (fullPathKey === 'optimizer.cpu_offload' && ['emosens', 'automagic3'].includes(value.optimizer?.type))) && !errorItem) return null;
     // Only what this model and machine use: an unused setting shows only while it is still set, with the reason.
     const unusedReason = computeManaged ? undefined : unusedSettingReason(fullPathKey, fieldContext);
     if (unusedReason && hideUnusedSetting(fullPathKey, fieldValue, fieldContext)) return null;
