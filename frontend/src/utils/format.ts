@@ -53,7 +53,7 @@ export function formatPercent(p: number | null | undefined): string {
   return `${Math.round(p)}%`;
 }
 
-/** Keep the display floor and format slower readings to match the training log's three significant digits. */
+/** Preserve the training log's three significant digits for positive speeds below 0.01. */
 export function formatSpeed(speed: number): { shown: string; actual: string | null } {
   if (!(speed > 0 && speed < 0.01)) return { shown: speed.toFixed(2), actual: null };
   const rounded = speed.toExponential(2);
@@ -61,5 +61,5 @@ export function formatSpeed(speed: number): { shown: string; actual: string | nu
   const actual = Number(exponent) < -4
     ? `${Number(mantissa)}e-${exponent.slice(1).padStart(2, '0')}`
     : String(Number(rounded));
-  return { shown: '0.01', actual };
+  return { shown: '< 0.01', actual };
 }
