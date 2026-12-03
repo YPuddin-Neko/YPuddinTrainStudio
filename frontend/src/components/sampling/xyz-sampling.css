@@ -31,10 +31,18 @@
 .xyz-form footer { padding:12px 16px; border-top:1px solid var(--studio-line); background:var(--studio-muted); }
 .xyz-form footer p { color:var(--studio-dim); font-size:11px; margin-bottom:9px; line-height:1.6; }
 .xyz-result-header { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--studio-line); }
-.xyz-result-title { display:flex; align-items:center; gap:10px; flex:1 1 220px; min-width:0; font-size:12px; }
+.xyz-result-title { display:flex; align-items:center; gap:10px; flex:1 1 auto; min-width:0; font-size:12px; }
 .xyz-result-title strong { font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .xyz-result-title > span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--studio-dim); }
-.xyz-result-actions { display:flex; flex-wrap:wrap; gap:8px; flex:0 1 auto; min-width:0; }
+.xyz-result-actions { display:flex; align-items:center; gap:20px; flex:none; margin-inline-start:auto; }
+.xyz-result-action-group { display:flex; align-items:center; gap:4px; }
+.xyz-result-file-actions { position:relative; }
+.xyz-result-file-actions::before { content:""; position:absolute; inset-inline-start:-10px; inset-block-start:50%; width:1px; height:16px; transform:translateY(-50%); background:var(--studio-line); }
+.xyz-follow { min-height:var(--control-h-sm); white-space:nowrap; }
+.xyz-follow > input:disabled { opacity:0; }
+.xyz-result-action { position:relative; display:inline-flex; }
+.xyz-result-action-tip { display:none; position:absolute; z-index:3; inset-inline-end:0; inset-block-start:100%; padding:4px 8px; color:var(--studio-text); background:var(--studio-panel); border:1px solid var(--studio-line); border-radius:6px; box-shadow:0 4px 12px rgb(0 0 0 / .12); font-size:12px; white-space:nowrap; }
+.xyz-result-action:not([data-dismissed]):is(:hover,:has(> :is(button,a):focus-visible)) > .xyz-result-action-tip { display:block; }
 .xyz-progress { display:flex; flex:1 1 min(300px,100%); align-items:center; gap:12px; min-width:0; font-size:12px; color:var(--studio-dim); font-variant-numeric:tabular-nums; }
 .xyz-progress-completion,.xyz-progress-eta { flex:none; white-space:nowrap; }
 .xyz-progress strong { color:var(--studio-text); font-weight:600; white-space:pre; }

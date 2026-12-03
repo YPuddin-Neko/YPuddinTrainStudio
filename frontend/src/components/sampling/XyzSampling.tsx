@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowDown, ArrowRight, ChevronDown, Download, Grid2X2, Layers, Loader2, Play, X } from 'lucide-react';
+import { ArrowDown, ArrowRight, ChevronDown, Copy, Download, Grid2X2, Layers, Loader2, LocateFixed, Play, Undo2, X } from 'lucide-react';
 import { apiClient, apiUrl } from '../../api/client';
 import type { FamilyInfo } from '../../api/types';
 import { EVENT_TYPES } from '../../events/eventTypes';
@@ -14,6 +14,7 @@ import ConfigHelp from '../ConfigHelp';
 import { useWorkspaceText } from '../../utils/workspaceText';
 import StudioSelect from '../StudioSelect';
 import CheckboxSelect from '../CheckboxSelect';
+import Switch from '../Switch';
 import GpuDevicePicker from '../GpuDevicePicker';
 import { gpuDeviceLabel } from '../../utils/gpuDevices';
 import Dialog from '../Dialog';
@@ -23,6 +24,7 @@ import XyzHistory from './XyzHistory';
 import XyzProgress, { XyzPendingCell } from './XyzProgress';
 import SampleLightbox from './SampleLightbox';
 import { useGridImageFit } from './useGridImageFit';
+import { useXyzResultNavigation } from './useXyzResultNavigation';
 import './xyz-sampling.css';
 import { SlidingIndicator } from '../motion';
 import OverflowStrip from '../OverflowStrip';
@@ -299,6 +301,11 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
   const grid = task?.manifest?.grids.find(item => item.z === page);
   const gridViewport = useGridImageFit(`${task?.id}:${columnHeads}:${rowHeads}:${page}`);
   const previewCells = history.flatMap(batch => [...batch.manifest.cells].sort((a, b) => a.index - b.index).map(cell => ({ task: batch, cell })));
+  const navigation = useXyzResultNavigation(gridViewport, task, page, setPage, !!previewSelection);
+  const jumpLabel = navigation.back ? text('回刚才', 'Go back') : text('跳到最新', 'Jump to latest');
+  const resumeLabel = text('恢复跟随', 'Resume follow');
+  const reuseLabel = text('复用参数', 'Reuse settings');
+  const downloadLabel = text('下载本页网格', 'Download grid');
   const previewIndex = previewCells.findIndex(item => item.task.id === previewSelection?.taskId && item.cell.index === previewSelection.cellIndex);
   const preview = previewCells[previewIndex]?.cell;
   const previewRequest = previewCells[previewIndex]?.task.request;
@@ -388,12 +395,32 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
             {isActive(task) ? <XyzProgress task={task}/> : <div className="xyz-result-title"><span className="task-status" data-status={task.status}><span className="task-status-dot" aria-hidden="true"/>{statusLabel(task.status)}</span>
               <strong>{formatTime(task.created_at)}</strong>
               <span>{[`${request?.width} × ${request?.height}`, text(`${task.total} 张`, `${task.total} images`), request && ![request.x, request.y, request.z].some(axis => axis?.key === 'seed') && `Seed ${request.seed}`, request?.gpu_devices?.length ? request.gpu_devices.map(gpuDeviceLabel).join(', ') : ''].filter(Boolean).join(' · ')}</span></div>}
-            <div className="xyz-result-actions"><button type="button" className="ui-btn ui-btn-sm" disabled={locked} onClick={reuse}>{text('复用参数', 'Reuse settings')}</button>{grid && <a className="ui-btn ui-btn-sm" href={imageUrl(grid.url)} download target="_blank" rel="noopener noreferrer"><Download size={14}/>{text('下载本页网格', 'Download grid')}</a>}</div>
+            <div className="xyz-result-actions">
+              <div className="xyz-result-action-group">
+                <Switch className="studio-switch-small xyz-follow" checked={navigation.following} onCheckedChange={navigation.toggleFollow} disabled={!navigation.following && !isActive(task)}>{text('跟随', 'Follow')}</Switch>
+                {navigation.paused && <ResultAction label={resumeLabel}>
+                  <button type="button" className="ui-btn ui-btn-quiet ui-btn-sm ui-btn-icon" onClick={() => navigation.toggleFollow(true)} aria-label={resumeLabel}><Play size={14} aria-hidden="true"/></button>
+                </ResultAction>}
+                <ResultAction label={jumpLabel}>
+                  <button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={!navigation.canJump} onClick={navigation.jump} aria-label={jumpLabel}>
+                    {navigation.back ? <Undo2 size={14} aria-hidden="true"/> : <LocateFixed size={14} aria-hidden="true"/>}
+                  </button>
+                </ResultAction>
+              </div>
+              <div className="xyz-result-action-group xyz-result-file-actions">
+                <ResultAction label={reuseLabel}>
+                  <button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={locked} onClick={reuse} aria-label={reuseLabel}><Copy size={14} aria-hidden="true"/></button>
+                </ResultAction>
+                {grid && <ResultAction label={downloadLabel}>
+                  <a className="ui-btn ui-btn-sm ui-btn-icon" href={imageUrl(grid.url)} download target="_blank" rel="noopener noreferrer" aria-label={downloadLabel}><Download size={14} aria-hidden="true"/></a>
+                </ResultAction>}
+              </div>
+            </div>
           </header>
           {!!request?.reference_images?.length && <details className="xyz-result-location"><summary>{text('参考图片', 'Reference image')}</summary>{request.reference_images.map((path, index) => <code key={`${index}:${path}`}>{path}</code>)}</details>}
           {task.error && <p role="alert" className="xyz-task-error">{task.error}</p>}
-          {request?.z && <OverflowStrip className="xyz-pages ui-tabs" containerClassName="xyz-pages-strip" role="navigation" label={text('Z 轴分页', 'Z axis pages')} activeKey={page}>{zValues.map((value, index) => <button key={index} type="button" aria-current={page === index ? 'page' : undefined} onClick={() => setPage(index)}>{name(request.z!.key)} · {displayValue(request.z, value)}</button>)}<SlidingIndicator className="ui-tabs-indicator"/></OverflowStrip>}
-          <div ref={gridViewport} className="xyz-grid-scroll" style={{ '--xyz-image-ratio': (request?.width || 1) / (request?.height || 1) } as React.CSSProperties} tabIndex={0} aria-label={text('对比网格，可横向滚动查看所有列', 'Comparison grid, scroll horizontally for all columns')}>
+          {request?.z && <OverflowStrip className="xyz-pages ui-tabs" containerClassName="xyz-pages-strip" role="navigation" label={text('Z 轴分页', 'Z axis pages')} activeKey={page}>{zValues.map((value, index) => <button key={index} type="button" aria-current={page === index ? 'page' : undefined} onClick={() => { navigation.pause(); setPage(index); }}>{name(request.z!.key)} · {displayValue(request.z, value)}</button>)}<SlidingIndicator className="ui-tabs-indicator"/></OverflowStrip>}
+          <div ref={gridViewport} className="xyz-grid-scroll" {...navigation.gridEvents} style={{ '--xyz-image-ratio': (request?.width || 1) / (request?.height || 1) } as React.CSSProperties} tabIndex={0} aria-label={text('对比网格，可横向滚动查看所有列', 'Comparison grid, scroll horizontally for all columns')}>
             <table className="xyz-grid" style={{ minWidth: (rowHeads ? 88 : 0) + xValues.length * 150 }}>
               {rowHeads && <colgroup><col className="xyz-axis-gutter"/><col className="xyz-row-gutter"/></colgroup>}
               <colgroup span={xValues.length}/>
@@ -411,7 +438,7 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
                   const cell = cells.get(`${x}:${y}`);
                   const index = (page * yValues.length + y) * xValues.length + x;
                   const drawing = isActive(task) && !isWaiting(task) && index === (task.cell_index ?? task.done);
-                  return <td key={x}>{cell ? <button type="button" className="xyz-cell" data-cell-index={cell.index} onClick={() => setPreview({ taskId: task.id, cellIndex: cell.index })} aria-label={text(`查看第 ${x + 1} 列第 ${y + 1} 行`, `View column ${x + 1}, row ${y + 1}`)}><LazyImage src={imageUrl(cell.url)} loading="lazy" alt={`${name(request!.x.key)} ${displayValue(request?.x, cell.x_value)}${request?.y ? `, ${name(request.y.key)} ${displayValue(request.y, cell.y_value)}` : ''}`} width={request?.width} height={request?.height}/></button> : <XyzPendingCell task={task} drawing={drawing}/>}</td>;
+                  return <td key={x}>{cell ? <button type="button" className="xyz-cell" data-cell-index={cell.index} onClick={() => { navigation.pause(); setPreview({ taskId: task.id, cellIndex: cell.index }); }} aria-label={text(`查看第 ${x + 1} 列第 ${y + 1} 行`, `View column ${x + 1}, row ${y + 1}`)}><LazyImage src={imageUrl(cell.url)} loading="lazy" alt={`${name(request!.x.key)} ${displayValue(request?.x, cell.x_value)}${request?.y ? `, ${name(request.y.key)} ${displayValue(request.y, cell.y_value)}` : ''}`} width={request?.width} height={request?.height}/></button> : <XyzPendingCell task={task} drawing={drawing}/>}</td>;
                 })}
               </tr>)}</tbody>
             </table>
@@ -420,7 +447,7 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
           ? loading ? text('正在读取模型测试任务…', 'Loading model test…') : text('找不到此模型测试任务', 'Model test not found')
           : text('还没有对比图', 'No comparisons yet')}</span></div>}
       </div>
-      {history.length > 0 && <XyzHistory tasks={history} selected={selected} disabled={!!cancelling || deleteBusy} onSelect={id => { setSelected(id); setPage(0); }} onCancel={item => void cancel(item)} onDelete={item => { setDeleteError(''); setDeleting(item); }}/>}
+      {history.length > 0 && <XyzHistory tasks={history} selected={selected} disabled={!!cancelling || deleteBusy} onSelect={id => { navigation.pause(); setSelected(id); setPage(0); }} onCancel={item => void cancel(item)} onDelete={item => { setDeleteError(''); setDeleting(item); }}/>}
     </div>
     {deleting && <Dialog title={text('删除模型测试', 'Delete model test')} closeDisabled={deleteBusy} onClose={() => setDeleting(null)}>
       <p>{text('删除这条记录及它生成的图片和网格？此操作无法撤销。', 'Delete this record and its generated images and grids? This cannot be undone.')}</p>
@@ -443,6 +470,16 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
       onNext={previewIndex + 1 < previewCells.length ? () => navigatePreview(previewIndex + 1) : undefined}
       onClose={closePreview}/>}
   </section>;
+}
+
+function ResultAction({ label, children }: { label: string; children: React.ReactNode }) {
+  const [dismissedLabel, setDismissedLabel] = React.useState<string>();
+  const reset = () => setDismissedLabel(undefined);
+  return <span className="xyz-result-action" data-dismissed={dismissedLabel === label || undefined}
+    onPointerEnter={reset} onFocus={reset} onKeyDown={event => { if (event.key === 'Escape') setDismissedLabel(label); }}>
+    {children}
+    <span className="xyz-result-action-tip" role="tooltip">{label}</span>
+  </span>;
 }
 
 /** Shows that a comparison is drawn or waits; pointing at it turns it into the cancel button it is. */
