@@ -22,6 +22,7 @@ interface Props {
   /** Further options cannot be ticked once this many are selected. */
   max?: number;
   searchable?: boolean;
+  rangeSelection?: boolean;
   placeholder?: string;
   className?: string;
   footer?: React.ReactNode;
@@ -33,7 +34,7 @@ interface Props {
  * A multi-select dropdown in the look of StudioSelect: the list stays open while options are ticked,
  * Space or Enter toggles the active one, and the trigger names the choice or counts it.
  */
-export default function CheckboxSelect({ values, options, onValuesChange, groups = [], disabled, max, searchable = false, placeholder, className = '', footer, ...aria }: Props) {
+export default function CheckboxSelect({ values, options, onValuesChange, groups = [], disabled, max, searchable = false, rangeSelection = false, placeholder, className = '', footer, ...aria }: Props) {
   const text = useWorkspaceText();
   const generatedId = React.useId();
   const triggerId = `checkbox-select-${generatedId}`;
@@ -41,6 +42,7 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
   const trigger = React.useRef<HTMLButtonElement>(null);
   const list = React.useRef<HTMLDivElement>(null);
   const filterInput = React.useRef<HTMLInputElement>(null);
+  const rangeAnchor = React.useRef<string | null>(null);
   const [open, setOpen] = React.useState(false);
   const [active, setActive] = React.useState(-1);
   const [activeGroup, setActiveGroup] = React.useState(0);
@@ -65,10 +67,26 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
     : picked.length === 1 ? picked[0].displayLabel ?? picked[0].label
       : text(`已选 ${picked.length} 个：${picked.map(option => option.displayLabel ?? option.label).join('、')}`, `${picked.length} selected: ${picked.map(option => option.displayLabel ?? option.label).join(', ')}`);
 
-  const toggle = (index: number) => {
+  const toggle = (index: number, extend = false) => {
     if (!visible) return;
     const option = options[index];
     if (!option || blocked(option)) return;
+    if (rangeSelection && extend && rangeAnchor.current !== null) {
+      const start = matches.findIndex(({ option }) => option.value === rangeAnchor.current);
+      const end = matches.findIndex(match => match.index === index);
+      if (start >= 0 && end >= 0) {
+        const remaining = max == null ? Infinity : max - values.length;
+        const additions = matches.slice(Math.min(start, end), Math.max(start, end) + 1)
+          .filter(({ option }) => !blocked(option) && !chosen.has(option.value))
+          .slice(0, remaining);
+        if (additions.length) {
+          const next = new Set([...values, ...additions.map(({ option }) => option.value)]);
+          onValuesChange(options.filter(item => next.has(item.value)).map(item => item.value));
+        }
+        return;
+      }
+    }
+    if (rangeSelection) rangeAnchor.current = option.value;
     // Keep the options' order, not the order of clicks.
     const next = chosen.has(option.value) ? values.filter(value => value !== option.value) : options.filter(item => chosen.has(item.value) || item.value === option.value).map(item => item.value);
     onValuesChange(next);
@@ -84,8 +102,8 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
       ...(upwards ? { bottom: window.innerHeight - rect.top + 5 } : { top: rect.bottom + 5 }), maxHeight: Math.max(80, Math.min(320, upwards ? above : below)) });
   }, [options.length]);
   const openList = () => { setFilter(''); setGroup(null); setActiveGroup(0); setActive(grouped ? -1 : firstEnabled(null)); place(); setOpen(true); };
-  const enter = (value: string) => { setGroup(value); setActive(firstEnabled(value)); };
-  const leave = () => { setActiveGroup(Math.max(0, groups.findIndex(item => item.value === group))); setGroup(null); setActive(-1); };
+  const enter = (value: string) => { rangeAnchor.current = null; setGroup(value); setActive(firstEnabled(value)); };
+  const leave = () => { rangeAnchor.current = null; setActiveGroup(Math.max(0, groups.findIndex(item => item.value === group))); setGroup(null); setActive(-1); };
 
   React.useLayoutEffect(() => {
     if (!visible) return;
@@ -102,6 +120,7 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
   const activeId = !visible ? undefined : atGroups ? `${listId}-group-${activeGroup}` : active >= 0 ? `${listId}-${active}` : undefined;
   React.useEffect(() => { if (activeId) document.getElementById(activeId)?.scrollIntoView?.({ block: 'nearest' }); }, [activeId]);
   React.useEffect(() => { if (visible && searchable) filterInput.current?.focus(); }, [visible, searchable]);
+  React.useEffect(() => { if (!visible) rangeAnchor.current = null; }, [visible]);
 
   const move = (direction: 1 | -1, edge = false) => {
     if (atGroups) {
@@ -125,7 +144,7 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
     if (atGroups && event.key === 'ArrowRight') { event.preventDefault(); enter(groups[activeGroup].value); return; }
     if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement))) {
       event.preventDefault();
-      if (!visible) openList(); else if (atGroups) enter(groups[activeGroup].value); else toggle(active);
+      if (!visible) openList(); else if (atGroups) enter(groups[activeGroup].value); else toggle(active, event.shiftKey);
       return;
     }
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -153,13 +172,13 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
       onPointerDown={event => { if (!(event.target instanceof HTMLInputElement) && !(event.target as Element).closest('.checkbox-select-footer')) event.preventDefault(); }}>
       {searchable && <input ref={filterInput} type="search" role="searchbox" aria-label={`${aria['aria-label'] || text('选项', 'Options')} · ${text('搜索', 'Search')}`} placeholder={grouped ? text('搜索名称或任务…', 'Search names or runs…') : text('搜索名称…', 'Search names…')}
         value={filter} aria-controls={listId} aria-activedescendant={activeId} onKeyDown={keyDown}
-        onChange={event => { setFilter(event.target.value); setActive(-1); }}/>}
+        onChange={event => { rangeAnchor.current = null; setFilter(event.target.value); setActive(-1); }}/>}
       {grouped && group != null && !needle && <button type="button" className="checkbox-select-back" onClick={leave}><ChevronLeft size={13} aria-hidden="true"/><span>{text('全部任务', 'All runs')}</span><strong>{groupLabel(group)}</strong></button>}
       <div className="checkbox-select-actions">
         <span>{max != null ? text(`已选 ${values.length} / 最多 ${max}`, `${values.length} / ${max} selected`) : text(`已选 ${values.length}`, `${values.length} selected`)}</span>
         <button type="button" className="ui-link" disabled={!selectable.length || selectable.every(value => chosen.has(value))}
-          onClick={() => onValuesChange(options.filter(option => chosen.has(option.value) || selectable.includes(option.value)).map(option => option.value).slice(0, max ?? Infinity))}>{max != null && selectable.length > max ? text(`选前 ${max} 个`, `First ${max}`) : text('全选', 'All')}</button>
-        <button type="button" className="ui-link" disabled={scope === options ? !values.length : !values.some(value => inScope.has(value))} onClick={() => onValuesChange(scope === options ? [] : values.filter(value => !inScope.has(value)))}>{text('清空', 'Clear')}</button>
+          onClick={() => { rangeAnchor.current = null; onValuesChange(options.filter(option => chosen.has(option.value) || selectable.includes(option.value)).map(option => option.value).slice(0, max ?? Infinity)); }}>{max != null && selectable.length > max ? text(`选前 ${max} 个`, `First ${max}`) : text('全选', 'All')}</button>
+        <button type="button" className="ui-link" disabled={scope === options ? !values.length : !values.some(value => inScope.has(value))} onClick={() => { rangeAnchor.current = null; onValuesChange(scope === options ? [] : values.filter(value => !inScope.has(value))); }}>{text('清空', 'Clear')}</button>
       </div>
       {atGroups ? <div id={listId} role="listbox" className="studio-select-results" aria-label={`${aria['aria-label'] || text('选项', 'Options')} · ${text('训练任务', 'Runs')}`}>
         {groups.map((item, index) => {
@@ -174,7 +193,7 @@ export default function CheckboxSelect({ values, options, onValuesChange, groups
         })}
       </div> : <div id={listId} role="listbox" aria-multiselectable="true" className="studio-select-results" aria-label={aria['aria-label']}>
         {matches.map(({ option, index }) => <div key={option.value} id={`${listId}-${index}`} role="option" aria-selected={chosen.has(option.value)} aria-disabled={blocked(option) || undefined}
-          data-active={index === active || undefined} className="studio-select-option checkbox-select-option" onPointerMove={() => !blocked(option) && setActive(index)} onClick={() => toggle(index)}>
+          data-active={index === active || undefined} className="studio-select-option checkbox-select-option" onPointerMove={() => !blocked(option) && setActive(index)} onClick={event => toggle(index, event.shiftKey)}>
           <span className="checkbox-select-box" aria-hidden="true">{chosen.has(option.value) && <Check size={12}/>}</span><span>{option.label}</span>
           {grouped && needle && <small className="checkbox-select-option-group">{groupLabel(option.group)}</small>}
         </div>)}

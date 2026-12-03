@@ -348,7 +348,7 @@ function SamplingWorkspace({ sourceJobId, readOnly, initialTaskId }: { sourceJob
             }}/></label>
             <Link className="ui-link xyz-model-link" to={`/settings/environment?tab=models&family=${encodeURIComponent(options.family)}`} state={{ backgroundLocation: location }}>{text('管理与下载模型', 'Manage & download models')}<ArrowRight size={12}/></Link></>}
             <div className="xyz-weights"><span id="xyz-weights-label">{fullModel ? text('全量模型检查点', 'Full model checkpoint') : text('训练权重', 'Trained checkpoint')}</span>
-              <CheckboxSelect aria-label={text('对比使用的训练权重', 'Checkpoints for comparison')} aria-describedby="xyz-weights-note" searchable disabled={locked || !options.checkpoints.length}
+              <CheckboxSelect aria-label={text('对比使用的训练权重', 'Checkpoints for comparison')} aria-describedby="xyz-weights-note" searchable rangeSelection disabled={locked || !options.checkpoints.length}
                 placeholder={fullModel ? text('请选择检查点', 'Choose a checkpoint') : text('不加载训练权重（只看底模）', 'No trained weights (base model only)')}
                 values={weights} options={weightOptions} groups={runs} onValuesChange={chooseWeights}/>
               <small id="xyz-weights-note">{weights.length > 1 ? (selectedRuns > 1
