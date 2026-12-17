@@ -6,6 +6,7 @@ import { apiUrl } from '../../api/client';
 import type { Artifact, Job } from '../../api/types';
 import ConfigHelp from '../../components/ConfigHelp';
 import ProgressBar from '../../components/ProgressBar';
+import { externalVramWait } from '../../utils/jobRecovery';
 import { JobActions } from '../Queue/jobPresentation';
 import { formatBytes, formatEta, formatSpeed } from '../../utils/format';
 import { artifactKindLabel, shortTime } from '../../utils/jobs';
@@ -91,7 +92,7 @@ export default function OverviewBanner({ versionName, job, artifact, checks, rea
   }
   if (job && WAITING.includes(status)) {
     const reason = status === 'scheduled' && job.scheduled_at != null ? text(`${shortTime(job.scheduled_at)} 开始`, `Starts ${shortTime(job.scheduled_at)}`)
-      : progress.wait_reason || text('设备空闲后自动开始', 'Starts when a device is free');
+      : externalVramWait(job, text) || progress.wait_reason || text('设备空闲后自动开始', 'Starts when a device is free');
     return <Shell tone="active" icon={<Clock size={18}/>} title={`${versionName} · ${status === 'scheduled' ? text('已排期', 'Scheduled') : text('排队中', 'Queued')}`}
       subtitle={<>{jobLink} · {reason}</>}
       actions={<>{actions}<Link className="ui-btn ui-btn-sm" to="/queue">{text('任务队列', 'Queue')}<ArrowRight size={13}/></Link></>}/>;

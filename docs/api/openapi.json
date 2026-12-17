@@ -4756,6 +4756,7 @@
                     "active",
                     "waiting",
                     "history",
+                    "failed",
                     "archive"
                   ],
                   "type": "string"

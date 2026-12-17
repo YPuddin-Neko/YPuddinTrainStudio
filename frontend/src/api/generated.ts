@@ -16838,7 +16838,7 @@ export interface operations {
                 version_id?: string | null;
                 page?: number;
                 page_size?: number;
-                group?: ("active" | "waiting" | "history" | "archive") | null;
+                group?: ("active" | "waiting" | "history" | "failed" | "archive") | null;
                 type?: ("train" | "cache" | "xyz" | "tts_train" | "tts_sample") | null;
                 training_mode?: ("adapter" | "full") | null;
                 model_type?: string | null;

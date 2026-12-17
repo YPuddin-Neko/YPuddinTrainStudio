@@ -14,7 +14,7 @@ import { formatEta, formatSpeed, formatTime } from '../../utils/format';
 import { useFamilies } from '../../api/hooks/useFamilies';
 import { formatApiError } from '../../utils/errors';
 import { configOptionLabel } from '../../utils/configPresentation';
-import { jobRecoveryMessage } from '../../utils/jobRecovery';
+import { externalVramWait, failureReason, jobRecoveryMessage } from '../../utils/jobRecovery';
 import { projectUrl, type ProjectVersion } from '../../utils/projectVersions';
 import { useWorkspaceText } from '../../utils/workspaceText';
 import { JobActions, JobStatus } from '../Queue/jobPresentation';
@@ -279,7 +279,7 @@ export default function JobDetail() {
     const permission = ttsAction(job, 'unarchive', text);
     if (!permission.allowed) { setActionError(permission.reason); return; }
     setRestoring(true); setActionError('');
-    try { const updated = await apiClient.patch<Job>(`/jobs/${encodeURIComponent(job.id)}`, { archived: false }, { silent: true }); if (isTtsJob(job)) ttsProjectionRequest.current?.abort(); setJob(current => current?.id === job.id ? isTtsJob(job) ? updated : { ...current, archived_at: null } : current); }
+    try { const updated = await apiClient.patch<Job>(`/jobs/${encodeURIComponent(job.id)}`, { archived: false }, { silent: true }); if (isTtsJob(job)) ttsProjectionRequest.current?.abort(); setJob(current => current?.id === job.id ? isTtsJob(job) || job.status === 'failed' ? updated : { ...current, archived_at: null } : current); }
     catch (failure) { setActionError(isTtsJob(job) ? ttsJobError(failure) : formatApiError(failure)); }
     finally { setRestoring(false); }
   };
@@ -429,7 +429,7 @@ export default function JobDetail() {
         const requestedAtUpdate = metricUpdateRef.current;
         const requestedAtSampling = samplingUpdateRef.current;
         const requestedJob = jobRequestRef.current;
-        if (data.status === 'interrupted') void apiClient.get<JobCheckpoint[]>(`/jobs/${id}/checkpoints`, { silent: true, signal: controller.signal }).then(points => {
+        if (data.status === 'interrupted' || data.status === 'failed') void apiClient.get<JobCheckpoint[]>(`/jobs/${id}/checkpoints`, { silent: true, signal: controller.signal }).then(points => {
           if (!controller.signal.aborted && jobRequestRef.current === requestedJob) { setCheckpoints(points); setCheckpointsLoaded(true); }
         }).catch(() => {});
         void apiClient.get<VersionedJob>(`/jobs/${id}`, {silent:true, signal: controller.signal}).then(updated => setJob(previous => !controller.signal.aborted && previous?.id === updated.id
@@ -542,7 +542,7 @@ export default function JobDetail() {
     }
     if (deleteJobId.current === jobId) {
       setDeleting(failed.length ? failed : null); setDeleteError(errors.join('\n')); setDeleteBusy(false);
-      if (job?.status === 'interrupted') {
+      if (job?.status === 'interrupted' || job?.status === 'failed') {
         const updated = await apiClient.get<VersionedJob>(`/jobs/${encodeURIComponent(jobId)}`, { silent: true }).catch(() => null);
         if (deleteJobId.current === jobId) setJob(previous => previous?.id === jobId ? updated || { ...previous, recovery: null } : previous);
       }
@@ -560,7 +560,7 @@ export default function JobDetail() {
   ].filter(tab => allowedTabs.includes(tab.key));
 
   const resumeCheckpoint = async (checkpoint: JobCheckpoint) => {
-    if (!job || !configSnapshot || resuming) return;
+    if (!job || job.status === 'failed' || !configSnapshot || resuming) return;
     setResuming(true); setActionError('');
     try {
       const next = await apiClient.post<Job>('/jobs', {
@@ -573,6 +573,9 @@ export default function JobDetail() {
     finally { setResuming(false); }
   };
 
+  const waitReason = job && externalVramWait(job, text);
+  const failed = job?.status === 'failed';
+  const failure = failed ? failureReason(job, text) : '';
   const lossNumber = (value: number | null | undefined) => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(4) : '—';
   const recordedLosses = metrics?.loss.filter((value): value is number => typeof value === 'number' && Number.isFinite(value)) || [];
   const meanLoss = job?.latest?.loss_mean ?? (recordedLosses.length ? recordedLosses.reduce((sum,value) => sum + value, 0) / recordedLosses.length : null);
@@ -642,9 +645,17 @@ export default function JobDetail() {
       {pageError && <div className="task-error" role="alert">{pageError}</div>}
       {actionError && <div role="alert" className="task-error">{actionError}</div>}
       {job?.archived_at != null && <div className="job-archived" role="status"><Archive size={15} aria-hidden="true"/><span>{text('此任务已归档，不再显示在队列和项目结果中，权重和记录仍保留。', 'This job is archived: it is hidden from the queue and project results; its weights and records are kept.')}</span>
-        <button type="button" className="ui-btn ui-btn-sm" disabled={restoring || !ttsAction(job, 'unarchive', text).allowed} title={ttsAction(job, 'unarchive', text).reason || undefined} onClick={() => void restore()}><ArchiveRestore size={14}/>{text('恢复到训练历史', 'Restore to History')}</button>{!ttsAction(job, 'unarchive', text).allowed && <span>{ttsAction(job, 'unarchive', text).reason}</span>}</div>}
+        <button type="button" className="ui-btn ui-btn-sm" disabled={restoring || !ttsAction(job, 'unarchive', text).allowed} title={ttsAction(job, 'unarchive', text).reason || undefined} onClick={() => void restore()}><ArchiveRestore size={14}/>{job.status === 'failed' ? text('恢复到失败任务', 'Restore to Failed jobs') : text('恢复到训练历史', 'Restore to History')}</button>{!ttsAction(job, 'unarchive', text).allowed && <span>{ttsAction(job, 'unarchive', text).reason}</span>}</div>}
       {job?.status === 'interrupted' && <p className="task-notice" role="status">{jobRecoveryMessage(job, text)}</p>}
-      {job?.error && job.status !== 'interrupted' && <div role="alert" className="job-failure"><div><strong>{job.type === 'train' ? text('训练失败', 'Training failed') : text('任务失败', 'Job failed')}</strong><p>{job.error}</p></div>{activeTab !== 'logs' && <button type="button" className="ui-btn ui-btn-sm" onClick={() => setActiveTab('logs')}><Terminal size={14}/>{text('查看日志', 'Open log')}</button>}</div>}
+      {waitReason && <p className="task-notice" role="status">{waitReason}</p>}
+      {failed && <div role="alert" className="job-failure">
+        <div>
+          <strong>{job.type === 'train' ? text('训练失败', 'Training failed') : text('任务失败', 'Job failed')}{(!job.error || !job.error.includes(failure)) && ` · ${failure}`}</strong>
+          {job.error && <p>{job.error}</p>}
+          {job.archived_at == null && (job.type === 'train' || job.type === 'cache') && <div className="job-recovery-note">{jobRecoveryMessage(job, text)}</div>}
+        </div>
+        {activeTab !== 'logs' && <button type="button" className="ui-btn ui-btn-sm" onClick={() => setActiveTab('logs')}><Terminal size={14}/>{text('查看日志', 'Open log')}</button>}
+      </div>}
       {/* 1. 头部指标与阶段时间线 */}
       {job?.type !== 'xyz' && job?.type !== 'tts_sample' && <div className="job-monitor-summary bg-white dark:bg-slate-800 rounded-xl p-4 border border-slate-200 dark:border-slate-700 space-y-3">
         <OverflowStrip snap role="group" label={text('训练核心指标','Training metrics')} containerClassName="job-stat-strip" className="job-stat-grid"
@@ -667,7 +678,7 @@ export default function JobDetail() {
             </> : '—'}/>
           <StatCard label={t('job.speed')} value={metricValue(speedReading ? `${speedReading.shown} it/s` : '—', speed)} warning={speedWarning}
             detail={job?.id === id && <MeanStepTime seconds={job?.progress?.mean_step_s} scope={job?.progress?.mean_step_scope} text={text} contextKey={`${metricContext}:mean-step`} updateKey={metricUpdate} active={metricActive}/>}/>
-          <StatCard label={t('job.eta')} value={job?.status === 'interrupted' ? '—' : metricValue(job?.status === 'completed' ? '0s' : formatEta(job?.progress?.eta_s), job?.status === 'completed' ? 0 : job?.progress?.eta_s)}/>
+          <StatCard label={t('job.eta')} value={failed || job?.status === 'interrupted' || job?.status === 'queued' ? '—' : metricValue(job?.status === 'completed' ? '0s' : formatEta(job?.progress?.eta_s), job?.status === 'completed' ? 0 : job?.progress?.eta_s)}/>
         </OverflowStrip>
 
         {job && isTtsJob(job) && job.progress?.phase && <p className="queue-status-note" role="status">{text('训练阶段', 'Training phase')} · {['completed', 'failed', 'cancelled', 'interrupted'].includes(job.status) ? t(`queue.status.${job.status}`) : t(`phase.${job.progress.phase}`, t('job.phaseInProgress'))}</p>}

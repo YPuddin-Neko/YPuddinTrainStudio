@@ -34,8 +34,9 @@ def _tensor_file(path: Path) -> None:
     if not 2 <= header_size <= _METADATA_LIMIT:
         raise ValueError(f"{path.name} 文件头无效")
     # The native reader checks offsets against file length without reading tensors.
-    with safe_open(str(path), framework="np"):
-        pass
+    with safe_open(str(path), framework="np") as tensors:
+        if not tensors.keys():
+            raise ValueError(f"{path.name} 没有训练张量")
 
 
 def _torch_file(path: Path) -> None:
@@ -64,7 +65,7 @@ def checkpoint_problem(path: Path, config: dict[str, Any] | None = None) -> str 
         if type(version) is not int or version not in (1, 2, 3, 4):
             return "恢复点格式不受支持。"
         progress, sampler = meta.get("progress"), meta.get("sampler")
-        if not isinstance(progress, dict) or not isinstance(sampler, dict):
+        if not isinstance(progress, dict) or "step" not in progress or not isinstance(sampler, dict):
             return "恢复点缺少训练进度或采样状态。"
         for key in ("step", "epoch", "batch_in_epoch", "samples_seen", "nan_skips", "total_steps", "steps_per_epoch"):
             value = progress.get(key, 0)
@@ -122,26 +123,63 @@ def checkpoint_problem(path: Path, config: dict[str, Any] | None = None) -> str 
 def latest_complete_state(directory: Path, config: dict[str, Any] | None = None) -> str | None:
     """Ignore unpublished/partial states and retain the latest complete checkpoint."""
     try:
-        candidates = sorted(directory.glob("state-*"), key=lambda item: item.stat().st_mtime_ns, reverse=True)
+        candidates = sorted(directory.glob("state-*"), key=lambda item: item.lstat().st_mtime_ns, reverse=True)
         return next((str(path) for path in candidates if checkpoint_problem(path, config) is None), None)
     except OSError:
         return None
 
 
+def _failed_resume_problem(config: dict[str, Any]) -> str | None:
+    """Check current inputs. A missing mount or file may have been restored since the failure."""
+    from ypuddin.config import TrainConfig
+
+    try:
+        cfg = TrainConfig.model_validate(config)
+    except ValueError:
+        return "任务的冻结配置无效，请检查参数后重新发起训练。"
+    task = cfg.training.task
+    if not (task == "slider" and cfg.slider.mode == "text"):
+        validation = cfg.validation.sources if cfg.validation.enabled else []
+        for source in [*cfg.dataset.sources, *validation]:
+            if not Path(source.path).is_dir():
+                return f"找不到训练数据目录：{source.path}"
+            if task in {"edit", "slider"}:
+                companion = source.reference_dir if task == "edit" else source.pair_path
+                if not companion or not Path(companion).is_dir():
+                    return f"找不到训练数据的配对目录：{companion or source.path}"
+    model = cfg.model
+    weights = cfg.training.resume_weights if cfg.training.mode == "full" else cfg.adapter.resume_weights
+    for path in (model.dit_path, model.vae_path, model.text_encoder_path, model.text_encoder_2_path,
+                 model.tokenizer_path, weights):
+        if path and not Path(path).exists():
+            return f"找不到训练所需的模型文件或目录：{path}"
+    if cfg.sampling.enabled:
+        paths = [cfg.sampling.prompts_file] + [p for item in cfg.sampling.prompts for p in item.reference_images]
+        for path in paths:
+            if path and not Path(path).is_file():
+                return f"找不到预览所需的文件：{path}"
+    return None
+
+
 def image_resume_state(job: dict[str, Any]) -> tuple[str | None, str | None]:
-    """Return a checkpoint path or the reason this interrupted job cannot resume."""
+    """Resolve the same published state for the job view and the resume command."""
     if job.get("type") != "train":
         return None, "此任务不支持继续训练，请重试以创建新任务。"
     try:
         config = job_config(job)
-        if job.get("resume_from"):
+        failed = job.get("status") == "failed"
+        if failed and (problem := _failed_resume_problem(config)):
+            return None, problem
+        # An interrupted launch may still be preparing its explicitly selected origin.
+        # A failed run may already have published newer states in its own directory.
+        if not failed and job.get("resume_from"):
             path = Path(job["resume_from"])
             problem = checkpoint_problem(path, config)
             return (None, problem) if problem else (str(path), None)
         latest = latest_complete_state(state_directory(job), config)
         if latest:
             return latest, None
-        initial = (config.get("checkpoint") or {}).get("resume")
+        initial = job.get("resume_from") or (config.get("checkpoint") or {}).get("resume")
         if initial:
             problem = checkpoint_problem(Path(initial), config)
             return (None, problem) if problem else (str(initial), None)

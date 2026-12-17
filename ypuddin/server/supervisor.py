@@ -33,7 +33,16 @@ from .gpu_selection import selection_error
 from .hardware import gpu_info
 from .job_logs import SUPERVISOR_SOURCE, append_failure_record, entry_levels, read_log
 from .job_paths import deleting_jobs, event_file, log_file, state_directory
-from .memory_fit import capacity_shortfall, device_label, fits_now, gb, host_memory_error, shortfall_reason
+from .memory_fit import (
+    capacity_shortfall,
+    device_label,
+    external_vram_wait,
+    fits_now,
+    gb,
+    host_memory_error,
+    physical_total,
+    shortfall_reason,
+)
 from .process_output import ProcessOutput
 from .sample_events import sample_event_loss
 from .xyz import RESIDENT_IDLE_SECONDS, resident_key, resident_label
@@ -233,13 +242,14 @@ class JobSupervisor:
 
         for job in self.db.fetchall(
             "SELECT * FROM jobs WHERE archived_at IS NULL AND ("
-            "status IN ('running','pausing','cancelling','interrupted','paused') OR (status='failed' AND error=?))",
+            "status IN ('running','pausing','cancelling','interrupted','paused') OR "
+            "(status='failed' AND (error=? OR (type IN ('train','cache') AND pid IS NOT NULL AND exit_code IS NULL))))",
             (RESTART_ERROR,),
         ):
             alive = remaining_workers(job)
             if alive:
                 self._orphaned[job["id"]] = job
-            if job["status"] == "paused":
+            if job["status"] == "paused" or (job["status"] == "failed" and job["error"] != RESTART_ERROR):
                 continue
             cancelling = job["status"] == "cancelling" or (
                 job["error"] == RESTART_ERROR and (Path(job["run_dir"]) / "control" / "stop").is_file()
@@ -300,6 +310,10 @@ class JobSupervisor:
                     continue
                 del self._orphaned[jid]
                 job = self.db.fetchone("SELECT * FROM jobs WHERE id=?", (jid,))
+                if job and job["status"] == "failed":
+                    # The failure remains, but resume/retry may now be available to subscribers.
+                    self._set_status(jid, "failed")
+                    continue
                 if not job or job["status"] not in {"interrupted", "cancelling"}:
                     continue
                 if outcome := self._restart_outcome(job):
@@ -539,12 +553,27 @@ class JobSupervisor:
             # Waiting cannot help: even an idle device is too small for this run.
             self._publish_admission(job, error=shortfall_reason(shortfall))
             return None
+        external = {}
+        if check_memory and job["type"] == "train":
+            external = {
+                gpu["device"]: reason for gpu in candidates
+                if gpu["device"] not in owners and (reason := external_vram_wait(estimate, gpu))
+            }
+            if external and not requested:
+                # Don't divert a run to an undersized card when releasing VRAM would allow a full set.
+                adequate = [gpu for gpu in candidates if gpu["device"] not in owners and physical_total(gpu) >= estimate]
+                if len(adequate) >= count and any(gpu["device"] in external for gpu in adequate):
+                    candidates = adequate
         selected, busy, short = [], [], []
+        external_wait = None
         for gpu in self._by_free_memory(candidates):
             device = gpu["device"]
             if device in owners:
                 busy.append(device)
                 continue  # exclusive accelerator ownership; max_concurrent is an upper bound
+            if device in external:
+                external_wait = external_wait or external[device]
+                continue
             if check_vram and not fits_now(estimate, gpu):
                 short.append(device)
                 continue
@@ -555,8 +584,8 @@ class JobSupervisor:
         self._publish_admission(
             job,
             progress={
-                "phase": "waiting_for_device",
-                "wait_reason": self._wait_reason(requested, count, busy, short, owners, estimate),
+                "phase": "waiting_for_external_vram" if external_wait else "waiting_for_device",
+                "wait_reason": external_wait or self._wait_reason(requested, count, busy, short, owners, estimate),
             },
         )
         return None
@@ -1457,6 +1486,8 @@ class JobSupervisor:
                     raise ValueError("原任务进程尚未退出，不能再次启动。")
                 job = self.db.fetchone("SELECT * FROM jobs WHERE id=?", (job_id,))
         status = job["status"]
+        if status == "failed" and command in {"resume", "retry"} and self.is_running(job_id):
+            raise ValueError("原任务进程尚未退出，不能再次启动。")
         if command == "pause":
             if status in ("queued", "scheduled"):
                 self._set_status(job_id, "paused", forced_at=None)
@@ -1478,7 +1509,7 @@ class JobSupervisor:
                 raise ValueError(f"cannot {command} a job in status {status}")
             progress = json.loads(job.get("progress_json") or "{}")
             resume_from = job.get("resume_from")
-            if status == "interrupted":
+            if status in {"interrupted", "failed"}:
                 from .job_recovery import recovery
 
                 available = recovery(job, worker_alive=False)

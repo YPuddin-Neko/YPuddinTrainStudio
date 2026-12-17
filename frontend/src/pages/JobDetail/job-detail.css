@@ -25,6 +25,7 @@
 .job-failure strong { display:block; color:#b91c1c; font-size:13px; font-weight:650; }
 .job-failure p { margin-top:4px; color:var(--studio-text); font:12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
 .dark .job-failure strong { color:#fca5a5; }
+.job-recovery-note { margin-top:4px; color:var(--studio-text); font-size:13px; overflow-wrap:anywhere; }
 .job-failure > .ui-btn { flex:none; }
 .job-monitor-summary .text-2xl { font-size:20px; }
 .overflow-strip.job-stat-strip{gap:6px}

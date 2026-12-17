@@ -1,4 +1,4 @@
-"""Image training VRAM advisories and accelerator admission checks for other jobs."""
+"""Image training VRAM advisories and device memory admission checks."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from typing import Any
 
 from ypuddin.train.memory_budget import (
     HEADROOM,
+    IDLE_SHARE,
     NEAR_CAPACITY_SHARE,
     available_memory_budget,
     device_capacity,
@@ -47,6 +48,25 @@ def device_label(device: str) -> str:
     return f"GPU {device.split(':', 1)[1]}" if device.startswith("cuda:") else device.upper()
 
 
+def physical_total(gpu: dict[str, Any]) -> float:
+    total = gpu.get("mem_total_mb")
+    # An unknown physical total could fit, even if a working-set limit is known.
+    return total if type(total) in (int, float) and math.isfinite(total) and total > 0 else math.inf
+
+
+def external_vram_wait(estimate_mb: float | None, gpu: dict[str, Any]) -> str | None:
+    """Only consider measured allocations on a dedicated GPU with no Studio owner."""
+    if not gpu["device"].startswith("cuda:") or not estimate_mb:
+        return None
+    total, used, free = (gpu.get(key) for key in ("mem_total_mb", "mem_used_mb", "mem_free_mb"))
+    # Free memory alone includes driver reservations. MPS reports system RAM.
+    if not all(type(value) in (int, float) and math.isfinite(value) for value in (total, used, free)):
+        return None
+    if not (0 <= free < total * IDLE_SHARE and total * (1 - IDLE_SHARE) < used <= total and free < estimate_mb):
+        return None
+    return f"等待外部应用释放显存：{device_label(gpu['device'])} 当前可用 {gb(free)}，预计峰值 {gb(estimate_mb)}"
+
+
 def training_vram_warning(estimate: float | None, devices: list[dict[str, Any]]) -> dict[str, Any] | None:
     budgets = [(budget, gpu) for gpu in devices if (budget := available_memory_budget(gpu)) is not None]
     if estimate is None or not budgets:
@@ -69,11 +89,6 @@ def waiting_training_vram_warning(
     candidates = [gpu for gpu in inventory if count == 1 or gpu["device"].startswith("cuda:")]
     if estimate is None or len(candidates) < count:
         return None
-
-    def physical_total(gpu: dict[str, Any]) -> float:
-        total = gpu.get("mem_total_mb")
-        # An unknown physical total could fit, even if a working-set limit is known.
-        return total if type(total) in (int, float) and math.isfinite(total) and total > 0 else math.inf
 
     candidates.sort(key=physical_total, reverse=True)
     limiting = candidates[count - 1]

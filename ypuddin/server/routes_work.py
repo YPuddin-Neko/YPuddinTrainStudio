@@ -2480,7 +2480,10 @@ def _job_row(r: dict[str, Any], c: ServiceContext | None = None) -> dict[str, An
         from .tts_job_actions import present
 
         out.update(present(c, r))
-    if c is not None and r.get("status") == "interrupted" and r.get("type") not in {"tts_train", "tts_sample"}:
+    if c is not None and (
+        (r.get("status") == "interrupted" and r.get("type") not in {"tts_train", "tts_sample"})
+        or (r.get("status") == "failed" and r.get("type") in {"train", "cache"})
+    ):
         from .job_recovery import recovery
 
         out["recovery"] = recovery(r, worker_alive=c.supervisor.is_running(r["id"]))
@@ -2495,7 +2498,7 @@ def list_jobs(
     page: int = 1,
     page_size: int = 50,
     c: ServiceContext = Depends(ctx),
-    group: Literal["active", "waiting", "history", "archive"] | None = None,
+    group: Literal["active", "waiting", "history", "failed", "archive"] | None = None,
     type: Literal["train", "cache", "xyz", "tts_train", "tts_sample"] | None = None,
     training_mode: Literal["adapter", "full"] | None = None,
     model_type: str | None = None,
@@ -2513,11 +2516,12 @@ def list_jobs(
         groups = {
             "active": ("running", "pausing", "cancelling", "paused", "interrupted"),
             "waiting": ("queued", "scheduled"),
-            "history": FINISHED,
+            "history": ("completed", "cancelled"),
+            "failed": ("failed",),
         }
         conds.append("j.status IN ({})".format(",".join("?" for _ in groups[group])))
         params += groups[group]
-    if group in {"history", "archive"}:
+    if group in {"history", "failed", "archive"}:
         conds.append("j.type!='xyz'")
     if type:
         conds.append("j.type=?")
@@ -2548,7 +2552,7 @@ def list_jobs(
         "j.archived_at DESC, j.id DESC"
         if group == "archive"
         else "j.created_at DESC, j.id DESC"
-        if group == "history"
+        if group in {"history", "failed"}
         else "CASE j.status WHEN 'running' THEN 0 WHEN 'pausing' THEN 0 WHEN 'cancelling' THEN 0 WHEN 'queued' THEN 1 WHEN 'scheduled' THEN 2 ELSE 3 END, j.priority DESC, CASE WHEN j.status IN ('queued','scheduled') THEN j.created_at END ASC, j.created_at DESC, j.id ASC"
     )
     rows = c.db.fetchall(

@@ -76,7 +76,7 @@ export default function ResumePointList({ points, stepsPerEpoch, loaded, resumeF
           </dl>
           <div className="resume-point-path"><code title={point.path}>{point.path}</code><CopyButton value={point.path} label={text('复制本机路径', 'Copy local path')}/></div>
           <div className="resume-point-actions">
-            <button type="button" className="ui-btn ui-btn-sm" disabled={deleting || resuming || !canResume} onClick={() => onResume(point)}>{t('job.continueTraining')}</button>
+            {jobStatus !== 'failed' && <button type="button" className="ui-btn ui-btn-sm" disabled={deleting || resuming || !canResume} onClick={() => onResume(point)}>{t('job.continueTraining')}</button>}
             <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet ui-btn-danger" disabled={deleting || held} onClick={() => onDelete(point)}
               title={held ? (jobStatus === 'interrupted' && point.path === protectedPath ? text('中断的训练会从这个恢复点继续，取消任务后才能删除', 'The interrupted run continues from this point; cancel it before deleting') : jobStatus === 'paused' ? text('暂停中的训练会从这个恢复点继续，不能删除', 'The paused run continues from this point; it cannot be deleted')
                 : text('这次训练从这个恢复点开始，结束或取消后才能删除', 'This run started from this point; delete it after the run ends or is cancelled')) : undefined}><Trash2 size={14}/>{text('删除', 'Delete')}</button>
