@@ -766,23 +766,23 @@ function TrainConfigContent({ projectId, versionId }: { projectId?: string; vers
       : {state: 'unavailable'};
   const planChecked = checked && (plan?.ok === true || plan?.params != null);
   const ready = !inactiveReason && (!versions.enabled || versions.current?.status === 'ready') && checked && gpuValid && plan?.ok === true && issues.length === 0;
-  const planWarnings = plan?.warnings || [];
+  const planWarnings = checked ? plan.warnings || [] : [];
   const otherPlanWarnings = planWarnings.filter(warning => warning.code !== 'vram.tight');
-  const estimateLabel = planWarnings.length === otherPlanWarnings.length ? text('执行估算', 'Estimates') : text('执行估算 · 显存提示', 'Estimates · GPU memory');
+  const memoryTight = planWarnings.length !== otherPlanWarnings.length;
+  const estimateLabel = memoryTight ? text('执行估算 · 显存提示', 'Estimates · GPU memory') : text('执行估算', 'Estimates');
   React.useEffect(() => {
     if (!ready || doraConfirmation?.config !== JSON.stringify(config)) setDoraConfirmation(null);
   }, [ready, config, doraConfirmation]);
+  const showMemoryWarning = () => {
+    setIssuesOpen(false); setInspectorOpen(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const alert = document.querySelector<HTMLElement>('#training-plan-panel .estimate-alert');
+      alert?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+      alert?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    }));
+  };
   const goToIssue = (issue: ConfigIssue) => {
-    // The memory estimate has no field of its own; its explanation and fixes are in the plan panel.
-    if (issue.path === 'memory') {
-      setIssuesOpen(false); setInspectorOpen(true);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const alert = document.querySelector<HTMLElement>('#training-plan-panel .estimate-alert');
-        alert?.scrollIntoView?.({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
-        alert?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
-      }));
-      return;
-    }
+    if (issue.path === 'memory') return showMemoryWarning();
     setActiveTab(issue.tab); setSearch(''); setShowAdvanced(true); setIssuesOpen(false); setRevealVersion(value => value + 1);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const issuePath = issue.path === 'training.task' ? 'training.mode' : intervalFieldPath(issue.path);
@@ -818,7 +818,9 @@ function TrainConfigContent({ projectId, versionId }: { projectId?: string; vers
     {project ? <ProjectWorkspaceHeader project={project} versionId={versionId} versions={versions.versions} current={versions.current} active="train" refresh={versions.refresh} beforeAction={flushDraft} status={draftStatus} titleBadge={familyBadge} error={versions.error}/> : <div className="project-heading-placeholder"><h1>{text('训练参数', 'Training parameters')}</h1>{familyBadge}{draftStatus}</div>}
     <div className="training-launch-bar training-header-actions" role="group" aria-label={text('训练启动操作', 'Training launch controls')} id="training-launch" ref={launchBarRef}>
       {issuesOpen && issues.length > 0 && <section className="readiness-panel" aria-label={text('训练前检查', 'Preflight checks')}><div className="readiness-heading"><h2>{text('完成以下配置即可启动训练', 'Complete these settings to start training')}</h2><button type="button" className="ui-btn ui-btn-quiet ui-btn-sm" onClick={() => setIssuesOpen(false)}>{text('收起', 'Collapse')}</button></div>{issues.map((issue,index) => <div className="readiness-item" key={`${issue.path}-${index}`}><button aria-label={issue.path === 'memory' ? text('查看显存估算与解决办法', 'Review the memory estimate and fixes') : text(`配置${issue.label}`, `Configure ${issue.label}`)} onClick={() => goToIssue(issue)}><span>{issue.label}</span><span>{issue.message}</span><ChevronRight size={14}/></button>{issue.message === OPAQUE_CONFIG_ISSUE && <details><summary>{text('错误详情', 'Error details')}</summary><code>{issue.detail}</code></details>}</div>)}</section>}
-      <div className="launch-status" role="status">{validating ? <><Loader2 size={15} className="animate-spin"/><span>{text('正在检查配置…', 'Checking configuration…')}</span></> : ready ? <><CheckCircle2 size={16} className="text-emerald-500"/><span>{text('可以开始训练', 'Ready to train')}</span></> : <button onClick={() => setIssuesOpen(value => !value)} className="readiness-toggle"><AlertCircle size={16}/><span>{issues.length ? text(`${issues.length} 项待配置`, `${issues.length} settings to complete`) : text('尚未通过检查', 'Checks incomplete')}</span><ChevronRight size={14}/></button>}</div>
+      <div className="launch-status" role="status">{validating ? <><Loader2 size={15} className="animate-spin"/><span>{text('正在检查配置…', 'Checking configuration…')}</span></>
+        : ready && memoryTight ? <button type="button" className="readiness-toggle" onClick={showMemoryWarning} aria-controls="training-plan-panel"><AlertCircle size={16}/><span>{text('显存可能不足', 'GPU memory may be tight')}</span><ChevronRight size={14}/></button>
+        : ready ? <><CheckCircle2 size={16} className="text-emerald-500"/><span>{text('可以开始训练', 'Ready to train')}</span></> : <button onClick={() => setIssuesOpen(value => !value)} className="readiness-toggle"><AlertCircle size={16}/><span>{issues.length ? text(`${issues.length} 项待配置`, `${issues.length} settings to complete`) : text('尚未通过检查', 'Checks incomplete')}</span><ChevronRight size={14}/></button>}</div>
       <button type="button" className="ui-btn launch-plan-toggle" aria-label={text('训练估算与分桶', 'Estimates and buckets')} aria-expanded={inspectorOpen} aria-controls="training-plan-panel" onClick={() => setInspectorOpen(open => !open)}><BarChart3 size={15}/><span>{estimateLabel}</span><ChevronDown size={14}/></button>
       <GpuDevicePicker compact training label={text('训练显卡', 'Training GPUs')} value={gpuDevices} count={gpuCount} deviceState={queueDevices}
         disabled={!loaded || !!inactiveReason || isEnqueuing || savingNavigation} onChange={devices => {setGpuDevices(devices);setGpuSelectionNotice('');}}/>

@@ -40,6 +40,7 @@ from .memory_fit import (
     fits_now,
     gb,
     host_memory_error,
+    idle_training_device,
     physical_total,
     shortfall_reason,
 )
@@ -489,10 +490,13 @@ class JobSupervisor:
     def planned_training_devices(
         self, inventory: list[dict[str, Any]], count: int, requested: list[str],
     ) -> list[dict[str, Any]]:
+        owners = self._device_owners()
         if requested:
-            devices = [gpu for gpu in inventory if gpu["device"] in requested]
+            devices = [
+                idle_training_device(gpu) if gpu["device"] in owners else gpu
+                for gpu in inventory if gpu["device"] in requested
+            ]
         else:
-            owners = self._device_owners()
             idle = [
                 gpu for gpu in inventory
                 if gpu["device"] not in owners and (count == 1 or gpu["device"].startswith("cuda:"))

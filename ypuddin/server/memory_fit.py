@@ -54,6 +54,11 @@ def physical_total(gpu: dict[str, Any]) -> float:
     return total if type(total) in (int, float) and math.isfinite(total) and total > 0 else math.inf
 
 
+def idle_training_device(gpu: dict[str, Any]) -> dict[str, Any]:
+    """A queued training plan compares physical capacity after the Studio owner exits."""
+    return {"device": gpu["device"], "mem_total_mb": gpu.get("mem_total_mb")}
+
+
 def external_vram_wait(estimate_mb: float | None, gpu: dict[str, Any]) -> str | None:
     """Only consider measured allocations on a dedicated GPU with no Studio owner."""
     if not gpu["device"].startswith("cuda:") or not estimate_mb:
@@ -85,7 +90,7 @@ def training_vram_warning(estimate: float | None, devices: list[dict[str, Any]])
 def waiting_training_vram_warning(
     estimate: float | None, inventory: list[dict[str, Any]], count: int,
 ) -> dict[str, Any] | None:
-    """Warn if even the largest eligible set cannot fit the per-device estimate."""
+    """Apply the idle threshold to the limiting card of the largest eligible set."""
     candidates = [gpu for gpu in inventory if count == 1 or gpu["device"].startswith("cuda:")]
     if estimate is None or len(candidates) < count:
         return None
@@ -94,7 +99,7 @@ def waiting_training_vram_warning(
     limiting = candidates[count - 1]
     capacity = physical_total(limiting)
     if estimate <= capacity:
-        return None
+        return training_vram_warning(estimate, [idle_training_device(limiting)])
     label = device_label(limiting["device"])
     return {
         "code": "vram.tight",
