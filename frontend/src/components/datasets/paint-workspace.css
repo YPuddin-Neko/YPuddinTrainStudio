@@ -6,7 +6,6 @@
 .paint-source>svg,.paint-search>svg { color:var(--studio-dim); flex:none; }
 .paint-search { display:flex; align-items:center; gap:7px; flex:1 1 150px; max-width:240px; height:34px; min-width:120px; padding:0 8px; border:1px solid var(--studio-line); border-radius:6px; }
 .paint-search input { width:0; flex:1; min-width:0; padding:0; border:0; outline:none; background:transparent; color:var(--studio-text); font-size:12px; }
-.paint-search:focus-within { outline:2px solid var(--studio-accent); outline-offset:1px; }
 .paint-workspace-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-left:auto; }
 .paint-workspace-actions .ui-btn-icon { width:30px; }
 .paint-workspace-body { height:var(--paint-workspace-height,560px); min-height:400px; }

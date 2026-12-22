@@ -18,8 +18,6 @@
 .caption-workspace-search { display:flex; align-items:center; gap:5px; flex:1; height:30px; min-width:0; padding:0 7px; border:1px solid var(--studio-line); border-radius:6px; }
 .caption-workspace-search>svg { flex:none; color:var(--studio-dim); }
 .caption-workspace-search input { flex:1; width:0; min-width:0; height:28px; border:0; padding:0; background:transparent; font-size:11px; }
-.caption-workspace-search input:focus-visible { outline:0; }
-.caption-workspace-search:focus-within { outline:2px solid var(--studio-accent); outline-offset:1px; }
 .caption-workspace-status-filter { position:relative; isolation:isolate; display:flex; align-items:stretch; min-width:0; gap:2px; }
 .caption-workspace-status-filter>button { position:relative; z-index:1; flex:1; min-width:0; padding:4px 2px; border:0; border-radius:5px; color:var(--studio-dim); background:transparent; font-size:11px; line-height:18px; white-space:nowrap; }
 .caption-workspace-status-filter>button[aria-pressed=true] { color:var(--studio-accent); }

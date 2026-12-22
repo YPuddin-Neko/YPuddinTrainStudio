@@ -33,8 +33,6 @@
 .dataset-library-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
 .dataset-library-search { display:flex; align-items:center; gap:8px; flex:1 1 240px; max-width:480px; height:var(--control-h,32px); padding:0 4px 0 10px; border:1px solid var(--studio-line); border-radius:var(--control-radius,6px); background:var(--studio-panel); color:var(--studio-dim); }
 .dataset-library-search input { flex:1; width:0; min-width:0; border:0; background:transparent; color:var(--studio-text); font-size:13px; outline:none; }
-.dataset-library-search:focus-within { outline:2px solid var(--studio-accent); outline-offset:1px; }
-.dataset-library-search input:focus-visible { outline:none; }
 .dataset-library-search input::-webkit-search-cancel-button { display:none; }
 .dataset-library-pane { display:grid; flex:1; min-height:300px; }
 .dataset-browser-batch { display:flex; align-items:end; flex-wrap:wrap; gap:8px; padding:12px; border:1px solid var(--studio-line); border-radius:8px; background:var(--studio-panel); }

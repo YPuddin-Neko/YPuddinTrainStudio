@@ -2,7 +2,6 @@
 .job-log-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; }
 .job-log-toolbar > .job-log-filter { flex:0 0 150px; width:150px; min-width:0; font-size:13px; }
 .job-log-search { flex:1 1 220px; min-width:0; display:flex; align-items:center; gap:8px; height:var(--control-h); padding:0 11px; border:1px solid var(--studio-line); border-radius:var(--control-radius); background:var(--studio-panel); color:var(--studio-dim); }
-.job-log-search:focus-within { border-color:color-mix(in srgb, var(--studio-accent) 55%, var(--studio-line)); }
 .job-log-search input { flex:1; min-width:0; background:transparent; color:var(--studio-text); font-size:13px; outline:none; }
 .job-log-search input::-webkit-search-cancel-button { cursor:pointer; }
 .job-log-debug { flex:none; font-size:13px; }

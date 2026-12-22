@@ -1,4 +1,4 @@
-/* Shared action buttons, text links, segmented controls and tabs. */
+/* Shared action buttons, searches, text links, segmented controls and tabs. */
 :root {
   --control-h: 34px;
   --control-h-sm: 28px;
@@ -8,6 +8,21 @@
   --control-danger-soft: color-mix(in srgb, var(--studio-danger-line) 9%, var(--studio-panel));
   --control-accent-soft: color-mix(in srgb, var(--studio-accent) 10%, var(--studio-panel));
 }
+
+/* The frame owns input focus. A separate clear button keeps its own focus indicator. */
+label:is(
+  .caption-workspace-search, .paint-search, .dataset-library-search, .dataset-curation-search,
+  .projects-search, .queue-search, .epoch-search, .job-log-search,
+  .config-search, .presets-field-search, .model-search, .sampling-source-search
+):has(> input:focus) {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 1px;
+
+  /* Parameter toolbars sit flush against a clipped workspace. */
+  &:is(.config-search, .presets-field-search) { outline-offset: -2px; }
+  & > input:focus-visible { outline: none; box-shadow: none; }
+}
+:is(.config-search, .presets-field-search) > input::-webkit-search-cancel-button { display: none; }
 
 /* Buttons */
 .ui-btn {

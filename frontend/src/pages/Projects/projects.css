@@ -9,7 +9,6 @@
 .projects-heading-actions { display:flex; align-items:center; gap:8px; flex:none; }
 .projects-filter-row { display:grid; grid-template-columns:minmax(200px, 1fr) minmax(130px, 180px) minmax(120px, 150px) auto auto; align-items:center; gap:10px; min-width:0; }
 .projects-search { display:flex; align-items:center; gap:8px; min-width:0; height:var(--control-h); padding:0 12px; border:1px solid var(--studio-line); border-radius:var(--control-radius); background:var(--studio-panel); color:var(--studio-dim); }
-.projects-search:focus-within { border-color:color-mix(in srgb, var(--studio-accent) 55%, var(--studio-line)); }
 .projects-search > svg { flex:none; }
 .projects-search input { min-width:0; width:100%; background:transparent; font-size:13px; color:var(--studio-text); outline:none; }
 .projects-filter-row > .studio-select { min-width:0; font-size:13px; }

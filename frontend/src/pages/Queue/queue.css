@@ -71,7 +71,6 @@
 .queue-filters { display:grid; grid-template-columns:minmax(200px, 1fr) repeat(4, minmax(120px, 170px)) auto; align-items:center; gap:10px; }
 .queue-filters > .studio-select { min-width:0; max-width:none; font-size:13px; }
 .queue-search { display:flex; align-items:center; gap:8px; min-width:0; border:1px solid var(--studio-line); background:var(--studio-panel); border-radius:var(--control-radius); height:var(--control-h); padding:0 12px; color:var(--studio-dim); }
-.queue-search:focus-within { border-color:color-mix(in srgb, var(--studio-accent) 55%, var(--studio-line)); }
 .queue-search input { width:100%; min-width:0; background:transparent; color:var(--studio-text); font-size:13px; outline:none; }
 .queue-clear { white-space:nowrap; }
 .queue-board > .task-error { margin:12px 16px 0; }
