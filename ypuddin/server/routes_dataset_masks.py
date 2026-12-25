@@ -17,7 +17,8 @@ from pydantic import BaseModel
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from ypuddin.data.image_metadata import alpha_channel, has_alpha, has_color_key
+from ypuddin.data.image_metadata import alpha_channel, has_alpha, has_color_key, has_mask_pixels
+from ypuddin.data.index import IMAGE_EXTS, probe_transparency
 
 from .context import ServiceContext
 from .errors import ApiError, NotFound
@@ -90,7 +91,14 @@ def _sidecar(image: Path, target: Path) -> Path | None:
     return target if target.is_file() else legacy if legacy.is_file() else None
 
 
-def _inspect(image: Path, target: Path) -> tuple[int, int, Literal["sidecar", "alpha", "full"]]:
+def _keep_mask_file(image: Path, active: bool, pixels: Image.Image | None = None) -> bool:
+    # Without a white override the loader would use the old .mask or the image alpha again.
+    if active or image.with_name(image.stem + ".mask").is_file():
+        return True
+    return pixels.getextrema()[3][0] < 255 if pixels is not None else probe_transparency(image)
+
+
+def _inspect(image: Path, target: Path) -> tuple[int, int, Literal["sidecar", "alpha", "full"], bool]:
     """Validate the pixels while reading geometry and mask source without building a mask."""
     try:
         with Image.open(image) as original:
@@ -100,10 +108,11 @@ def _inspect(image: Path, target: Path) -> tuple[int, int, Literal["sidecar", "a
             if original.getexif().get(274) in (5, 6, 7, 8):
                 width, height = height, width
             sidecar = _sidecar(image, target)
+            active = False
             if sidecar:
                 with Image.open(sidecar) as saved:
                     _check_size(saved.size)
-                    saved.load()
+                    active = has_mask_pixels(saved)
                 source = "sidecar"
             elif has_alpha(original):
                 if has_color_key(original) and (original.mode == "I" or original.mode.startswith("I;16")):
@@ -111,7 +120,7 @@ def _inspect(image: Path, target: Path) -> tuple[int, int, Literal["sidecar", "a
                 source = "alpha"
             else:
                 source = "full"
-        return width, height, source
+        return width, height, source, active
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ApiError(
             "cannot read source image or mask; check the files and rescan", code="mask.image"
@@ -126,10 +135,12 @@ def _load(image: Path, target: Path) -> tuple[Image.Image, MaskInfo]:
             size = oriented.size
             sidecar = _sidecar(image, target)
             resized = False
+            active = False
             if sidecar:
                 with Image.open(sidecar) as saved:
                     _check_size(saved.size)
                     gray = ImageOps.exif_transpose(saved).convert("L")
+                active = has_mask_pixels(gray)
                 resized = gray.size != size
                 if resized:
                     gray = ImageOps.fit(gray, size, method=Image.Resampling.BILINEAR)
@@ -152,7 +163,7 @@ def _load(image: Path, target: Path) -> tuple[Image.Image, MaskInfo]:
             width=size[0],
             height=size[1],
             coverage=coverage,
-            has_mask=sidecar is not None,
+            has_mask=active,
             filename=target.name,
             revision=f"{source}:{stat.st_mtime_ns}:{stat.st_size}:{image_stat.st_mtime_ns}:{image_stat.st_size}",
             resized=resized,
@@ -237,6 +248,10 @@ def _save(
             )
         if gray.size != (previous.width, previous.height):
             raise ApiError(f"mask dimensions must be {previous.width}×{previous.height}", code="mask.size")
+        if any(
+            p != image and p.stem == image.stem and p.suffix.lower() in IMAGE_EXTS for p in image.parent.iterdir()
+        ):
+            raise ApiError("another image shares this mask filename", code="mask.shared_mask", status=409)
         from .dataset_edit_status import _stat as edit_stat
         from .dataset_edit_status import record_mask_save
 
@@ -248,21 +263,27 @@ def _save(
         # The image as the index lists it; a newly created mask changes its part of the folder signature.
         listed = next((Path(record["path"]) for record in records if Path(record["path"]).resolve() == image), None)
         before = image_entry(row, listed) if listed else None
-        temporary: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as stream:
-                temporary = Path(stream.name)
-                gray.save(stream, format="PNG")
-                stream.flush()
-                os.fsync(stream.fileno())
-            temporary.replace(target)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
+        active = has_mask_pixels(gray)
+        keep = _keep_mask_file(image, active)
+        if keep:
+            temporary: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as stream:
+                    temporary = Path(stream.name)
+                    gray.save(stream, format="PNG")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                temporary.replace(target)
+            finally:
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
+        elif before_stat is not None:
+            target.unlink()
         # Masks are read fresh by Dataset.current_mask, including when latents are cached.
         for record in records:
             if Path(record["path"]).resolve() == image:
-                record["mask_path"] = str(target)
+                record["mask_path"] = str(target) if keep else None
+                record["has_mask"] = active
         records_path = _records_path(c, did)
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=records_path.parent, suffix=".tmp", delete=False
@@ -275,7 +296,7 @@ def _save(
             finally:
                 temporary.unlink(missing_ok=True)
         stats = json.loads(row["stats_json"] or "{}")
-        stats["masks"] = sum(bool(record["mask_path"]) for record in records)
+        stats["masks"] = sum(record.get("has_mask", bool(record["mask_path"])) for record in records)
         c.db.update("datasets", did, {"stats_json": json.dumps(stats)})
         # The records are current again, so the next check of the folder finds nothing to re-index.
         if listed:

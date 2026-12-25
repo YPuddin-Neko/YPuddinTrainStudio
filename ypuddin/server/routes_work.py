@@ -1239,7 +1239,7 @@ def _index_dataset(
     an index someone requested meanwhile. ``listing`` and ``signature`` reuse the walk that found the
     change, so the folder is listed once.
     """
-    from .dataset_refresh import dataset_signature, refresher
+    from .dataset_refresh import dataset_signature, indexed_mask, refresher
 
     service = refresher(c)
     with service.index_lock(did):
@@ -1288,6 +1288,7 @@ def _index_dataset(
                 res[(r.width, r.height)] = res.get((r.width, r.height), 0) + 1
                 ar = round(r.width / r.height, 1)
                 ars[str(ar)] = ars.get(str(ar), 0) + 1
+            indexed = [r.to_dict() | {"has_mask": indexed_mask(r.mask_path)} for r in records]
             stats = {
                 "images": len(records),
                 "captioned": sum(1 for r in records if r.caption_path),
@@ -1295,7 +1296,7 @@ def _index_dataset(
                     {"w": w, "h": h, "count": n} for (w, h), n in sorted(res.items(), key=lambda x: -x[1])[:50]
                 ],
                 "ar_hist": [{"ar": k, "count": v} for k, v in sorted(ars.items(), key=lambda x: float(x[0]))],
-                "masks": sum(1 for r in records if r.mask_path),
+                "masks": sum(r["has_mask"] for r in indexed),
                 # The pre-scan signature leaves concurrent filesystem changes detectable on the next check.
                 "_source_signature": signature,
             }
@@ -1303,7 +1304,7 @@ def _index_dataset(
             path.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
                 temporary = Path(stream.name)
-                json.dump([r.to_dict() for r in records], stream)
+                json.dump(indexed, stream)
             with c.db.lock:
                 if superseded(c.db.fetchone("SELECT * FROM datasets WHERE id=?", (did,))):
                     return
@@ -1954,7 +1955,7 @@ def _dataset_image_items(
             break
         item = {
             "hash": r["content_hash"], "rel_path": str(Path(r["path"]).relative_to(root)),
-            "width": r["width"], "height": r["height"], "has_mask": bool(r["mask_path"]),
+            "width": r["width"], "height": r["height"], "has_mask": r.get("has_mask", bool(r["mask_path"])),
             "training_enabled": included(r["path"], states), **pairing,
         }
         if metadata_only:

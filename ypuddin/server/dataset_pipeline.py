@@ -20,7 +20,7 @@ from urllib.parse import quote, urlencode
 from PIL import Image, ImageOps
 
 from ypuddin.config import TrainConfig
-from ypuddin.data.image_metadata import alpha_channel, transparency_source
+from ypuddin.data.image_metadata import alpha_channel, has_mask_pixels, transparency_source
 from ypuddin.data.index import IMAGE_EXTS, IndexDB, content_hash, list_source, mask_for, stat_signature
 
 from .background_tasks import EVENT as BACKGROUND_EVENT
@@ -980,6 +980,7 @@ class DatasetPipeline:
                 try:
                     with Image.open(mask) as image:
                         image.load()
+                        record["has_mask"] = has_mask_pixels(image)
                         if ImageOps.exif_transpose(image).size != (record["width"], record["height"]):
                             record["issues"].append(
                                 {

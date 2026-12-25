@@ -22,7 +22,7 @@ type EditStatus = 'modified' | 'unmodified' | 'unknown';
 type Filter = 'all' | 'unmodified' | 'pending' | 'modified';
 const nameOf = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop() || path;
 const EMPTY: DatasetImage[] = [];
-const INITIAL_STATE: PaintEditorState = {dirty:false,canUndo:false,canRedo:false,canRestore:false,busy:false,available:false,message:''};
+const INITIAL_STATE: PaintEditorState = {dirty:false,canUndo:false,canRedo:false,canRestore:false,busy:false,saving:false,available:false,message:''};
 const PAGE_SIZE = 30;
 export interface PaintWorkspaceProps {
   projectId:string; versionId:string; initialDatasetId?:string; readOnly?:boolean; refreshKey?:string;
@@ -64,6 +64,9 @@ export default function PaintWorkspace({projectId,versionId,initialDatasetId='',
   const filtered=items.filter(item=>(filter==='all'||statusOf(item)===filter)&&(!search||`${item.rel_path} ${item.caption||''}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())));
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE));
   const shownPage=Math.min(page,pages);
+  const galleryView=JSON.stringify([search,filter,page]);
+  const latestGalleryView=React.useRef(galleryView);
+  latestGalleryView.current=galleryView;
   const visible=filtered.slice((shownPage-1)*PAGE_SIZE,shownPage*PAGE_SIZE);
   const hasImage=!!image;
   const imageIndex=image?filtered.findIndex(item=>item.rel_path===image.rel_path):-1;
@@ -97,12 +100,12 @@ export default function PaintWorkspace({projectId,versionId,initialDatasetId='',
     return()=>controller.abort();
   },[did,image,items,readOnly,refreshKey,state.available,state.busy]);
   React.useEffect(()=>{
-    const unload=(event:BeforeUnloadEvent)=>{if(pendingCount||state.busy){event.preventDefault();event.returnValue='';}};
+    const unload=(event:BeforeUnloadEvent)=>{if(pendingCount||state.saving){event.preventDefault();event.returnValue='';}};
     window.addEventListener('beforeunload',unload);return()=>window.removeEventListener('beforeunload',unload);
-  },[pendingCount,state.busy]);
+  },[pendingCount,state.saving]);
   React.useEffect(()=>()=>{leavePending.current?.(false);},[]);
   const beforeLeave=()=>{
-    if(state.busy)return Promise.reject(new Error(''));
+    if(state.saving)return Promise.reject(new Error(''));
     if(!pendingCount)return Promise.resolve();
     return new Promise<void>((resolve,reject)=>{leavePending.current=leave=>leave?resolve():reject(new Error(''));setLeaveOpen(true);});
   };
@@ -110,7 +113,7 @@ export default function PaintWorkspace({projectId,versionId,initialDatasetId='',
     if(leave){drafts.current.clear();bumpDrafts();}
     setLeaveOpen(false);leavePending.current?.(leave);leavePending.current=null;
   };
-  const target=(item:DatasetImage,index:number):ImageEditorNavigationTarget=>({datasetId:did!,imageId:item.hash,relPath:item.rel_path,position:index+1,total:filtered.length});
+  const target=(item:DatasetImage,index:number):ImageEditorNavigationTarget=>({datasetId:did!,imageId:item.hash,relPath:item.rel_path,width:item.width,height:item.height,position:index+1,total:filtered.length});
   const choose=(item:DatasetImage)=>editor.current?.requestImage(target(item,filtered.indexOf(item)));
   const changeSource=(id:string)=>{setDatasetId(id);setState(INITIAL_STATE);setSearch('');setFilter('all');setPage(1);};
   const savedDatasets=React.useRef(new Set<string>());
@@ -121,32 +124,32 @@ export default function PaintWorkspace({projectId,versionId,initialDatasetId='',
     void client.invalidateQueries({queryKey:['caption-images',projectId,versionId,savedDatasetId]});
     savedDatasets.current.add(savedDatasetId);if(!batch)await refreshSaved();
   };
-  const refresh=()=>{if(did)invalidatePaintCache(did);void datasets.refetch();void catalog.refetch();};
+  const refresh=()=>{if(did&&!state.busy)invalidatePaintCache(did);void datasets.refetch();void catalog.refetch();};
   const gallery=<>
     <div className="paint-library-browser">
       <label className="paint-search"><Search size={14}/><input type="search" aria-label={text('搜索图片','Search images')} placeholder={text('搜索文件名或标签','Search filenames or captions')} value={search} onChange={event=>{setSearch(event.target.value);setPage(1);}}/></label>
-      <button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={state.busy||catalog.isFetching} aria-label={text('刷新图片','Refresh images')} title={text('刷新图片','Refresh images')} onClick={refresh}><RefreshCw size={14} className={catalog.isFetching?'animate-spin':undefined}/></button>
+      <button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={state.saving||catalog.isFetching} aria-label={text('刷新图片','Refresh images')} title={text('刷新图片','Refresh images')} onClick={refresh}><RefreshCw size={14} className={catalog.isFetching?'animate-spin':undefined}/></button>
 
     </div>
     <div className="paint-library-filters ui-segmented ui-segmented-sm" role="group" aria-label={text('图片修改状态','Image edit status')}>
-      {([['all',text('全部','All')],['unmodified',text('未修改','Unmodified')],['modified',text('已修改','Modified')],['pending',text('待保存','Unsaved')]] as [Filter,string][]).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} disabled={state.busy} onClick={()=>{setFilter(value);setPage(1);}}>{label}<span>{catalog.isPending?'—':counts[value]}</span></button>)}<SlidingIndicator className="ui-segmented-thumb"/>
+      {([['all',text('全部','All')],['unmodified',text('未修改','Unmodified')],['modified',text('已修改','Modified')],['pending',text('待保存','Unsaved')]] as [Filter,string][]).map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>{setFilter(value);setPage(1);}}>{label}<span>{catalog.isPending?'—':counts[value]}</span></button>)}<SlidingIndicator className="ui-segmented-thumb"/>
     </div>
     <div className="paint-thumbnail-grid" role="region" aria-label={text('图片缩略图','Image thumbnails')} tabIndex={0}>
-      {visible.map(item=><button type="button" key={item.rel_path} title={item.rel_path} aria-label={text(`选择图片：${item.rel_path}`,`Select image: ${item.rel_path}`)} aria-pressed={item.rel_path===image?.rel_path} disabled={state.busy&&!state.switching} data-edit-status={statusOf(item)} onClick={()=>choose(item)}><LazyImage src={apiUrl(`/datasets/${did}/images/${item.hash}/thumb?size=256`)} alt={item.rel_path} loading="lazy"/>{item.has_mask&&<span className="paint-mask-mark" role="img" aria-label={text('有遮罩','Has mask')} title={text('有遮罩','Has mask')}><MaskIcon size={12}/></span>}{statusOf(item)==='pending'&&<span className="paint-draft-mark" aria-label={text('待保存','Unsaved')}/>}</button>)}
+      {visible.map(item=><button type="button" key={item.rel_path} title={item.rel_path} aria-label={text(`选择图片：${item.rel_path}`,`Select image: ${item.rel_path}`)} aria-pressed={item.rel_path===image?.rel_path} disabled={state.saving} data-edit-status={statusOf(item)} onClick={()=>choose(item)}><LazyImage src={apiUrl(`/datasets/${did}/images/${item.hash}/thumb?size=256`)} alt={item.rel_path} loading="lazy"/>{item.has_mask&&<span className="paint-mask-mark" role="img" aria-label={text('有遮罩','Has mask')} title={text('有遮罩','Has mask')}><MaskIcon size={12}/></span>}{statusOf(item)==='pending'&&<span className="paint-draft-mark" aria-label={text('待保存','Unsaved')}/>}</button>)}
       {!visible.length&&<p className="paint-library-empty">{text('没有符合条件的图片。','No matching images.')}</p>}
     </div>
-    {pages>1&&<div className="paint-library-navigation"><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('上一页','Previous page')} disabled={state.busy||shownPage<=1} onClick={()=>setPage(shownPage-1)}><ChevronLeft size={12}/></button><span>{text('第','Page ')} {shownPage}/{pages}</span><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('下一页','Next page')} disabled={state.busy||shownPage>=pages} onClick={()=>setPage(shownPage+1)}><ChevronRight size={12}/></button></div>}
+    {pages>1&&<div className="paint-library-navigation"><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('上一页','Previous page')} disabled={shownPage<=1} onClick={()=>setPage(shownPage-1)}><ChevronLeft size={12}/></button><span>{text('第','Page ')} {shownPage}/{pages}</span><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('下一页','Next page')} disabled={shownPage>=pages} onClick={()=>setPage(shownPage+1)}><ChevronRight size={12}/></button></div>}
   </>;
   return <section className="paint-workspace" ref={root} onKeyDown={event=>{if(event.defaultPrevented||!(event.ctrlKey||event.metaKey)||event.target instanceof Element&&event.target.closest('[role="dialog"]'))return;if(event.key.toLowerCase()==='s'){event.preventDefault();if(event.shiftKey)void editor.current?.saveAll();else void editor.current?.saveCurrent();}else if(event.key.toLowerCase()==='z'&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLTextAreaElement)){event.preventDefault();if(event.shiftKey)editor.current?.redo();else editor.current?.undo();}}} aria-label={text('涂抹与遮罩','Paint and mask')}>
-    {hasDataRouter&&<DatasetNavigationGuard shouldBlock={()=>!!pendingCount||state.busy} beforeLeave={beforeLeave} onError={()=>{}}/>}
+    {hasDataRouter&&<DatasetNavigationGuard shouldBlock={()=>!!pendingCount||state.saving} beforeLeave={beforeLeave} onError={()=>{}}/>}
     <div className="paint-workspace-toolbar">
-      <label className="paint-source"><StudioSelect searchable icon={<Folder size={14}/>} aria-label={text('图片目录','Image folder')} value={did||''} disabled={state.busy||!source} onValueChange={changeSource} options={(datasets.data||[]).map(item=>({value:item.source.id,label:nameOf(item.source.path)}))}/></label>
+      <label className="paint-source"><StudioSelect searchable icon={<Folder size={14}/>} aria-label={text('图片目录','Image folder')} value={did||''} disabled={state.saving||!source} onValueChange={changeSource} options={(datasets.data||[]).map(item=>({value:item.source.id,label:nameOf(item.source.path)}))}/></label>
       {tools?.(()=>editor.current?.prepareForOperation()??Promise.resolve(true))}
       <div className="paint-workspace-actions"><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={readOnly||state.busy||!state.canUndo} aria-label={text('撤销','Undo')} title={text('撤销','Undo')} onClick={()=>editor.current?.undo()}><Undo2 size={14}/></button><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" disabled={readOnly||state.busy||!state.canRedo} aria-label={text('重做','Redo')} title={text('重做','Redo')} onClick={()=>editor.current?.redo()}><Redo2 size={14}/></button><button type="button" className="ui-btn ui-btn-quiet ui-btn-sm ui-btn-icon" disabled={readOnly||state.busy||!state.canRestore} aria-label={text('恢复上次保存前','Restore previous save')} title={text('恢复上次保存前','Restore previous save')} onClick={()=>void editor.current?.restore()}><RotateCcw size={14}/></button><button type="button" className="ui-btn ui-btn-quiet ui-btn-sm" disabled={readOnly||state.busy||!activeDirty} onClick={()=>void editor.current?.discard()}>{text('放弃修改','Discard changes')}</button><button type="button" className="ui-btn ui-btn-sm" disabled={readOnly||state.busy||!state.available||!activeDirty} onClick={()=>void editor.current?.saveCurrent()}><Save size={14}/>{text('保存当前图片','Save current image')}</button><button type="button" className={`ui-btn ui-btn-sm${pendingCount?' ui-btn-primary':''}`} disabled={readOnly||state.busy||!pendingCount} onClick={()=>void editor.current?.saveAll()}><Save size={14}/>{text('保存全部','Save all')}{pendingCount?` (${pendingCount})`:''}</button></div>
     </div>
     {(datasets.error||catalog.error)&&<p role="alert" className="paint-workspace-error">{formatApiError(datasets.error||catalog.error)}</p>}
     <div className="paint-workspace-body" ref={body}>
-      {did&&image?<ImageEditor key={did} ref={editor} datasetId={did} imageId={image.hash} relPath={image.rel_path} inline readOnly={readOnly} drafts={drafts.current} onDraftsChange={onDraftsChange} onStateChange={setState} refreshKey={refreshKey} gallery={gallery} onClose={()=>{}} onSaved={saved} onBatchSaved={refreshSaved} onReloadList={refresh} navigation={{position:imageIndex+1,total:filtered.length,resolve:async(direction,current)=>{const index=filtered.findIndex(item=>item.rel_path===current.relPath)+direction;const next=filtered[index];return next?target(next,index):null;},onNavigated:next=>{setSelected(previous=>({...previous,[did]:next.relPath}));const index=filtered.findIndex(item=>item.rel_path===next.relPath);if(index>=0)setPage(Math.floor(index/PAGE_SIZE)+1);}}}/>:catalog.isPending||datasets.isPending?<LoadingNote block label={text('读取图片与遮罩…','Loading images and masks…')}/>:<p className="paint-library-empty">{text('请先导入图片。','Import images first.')}</p>}
+      {did&&image?<ImageEditor key={did} ref={editor} datasetId={did} imageId={image.hash} relPath={image.rel_path} indexedSize={image} inline readOnly={readOnly} drafts={drafts.current} onDraftsChange={onDraftsChange} onStateChange={setState} refreshKey={refreshKey} gallery={gallery} onClose={()=>{}} onSaved={saved} onBatchSaved={refreshSaved} onReloadList={refresh} navigation={{position:imageIndex+1,total:filtered.length,resolve:async(direction,current)=>{const index=filtered.findIndex(item=>item.rel_path===current.relPath)+direction;const next=filtered[index];return next?target(next,index):null;},onNavigated:next=>{setSelected(previous=>({...previous,[did]:next.relPath}));const index=filtered.findIndex(item=>item.rel_path===next.relPath);if(index>=0&&latestGalleryView.current===galleryView)setPage(Math.floor(index/PAGE_SIZE)+1);}}}/>:catalog.isPending||datasets.isPending?<LoadingNote block label={text('读取图片与遮罩…','Loading images and masks…')}/>:<p className="paint-library-empty">{text('请先导入图片。','Import images first.')}</p>}
     </div>
     {leaveOpen&&<Dialog title={text('图片修改尚未保存','Unsaved image changes')} closeDisabled={state.busy} onClose={()=>finishLeave(false)}><p>{text(`有 ${pendingCount} 张图片的修改尚未保存。`,`Edits to ${pendingCount} images are unsaved.`)}</p><div className="workspace-confirm-actions"><button type="button" className="ui-btn" onClick={()=>finishLeave(false)}>{text('继续编辑','Keep editing')}</button><button type="button" className="ui-btn ui-btn-danger" onClick={()=>finishLeave(true)}>{text('放弃并离开','Discard and leave')}</button><button type="button" className="ui-btn ui-btn-primary" disabled={state.busy||readOnly} onClick={()=>void editor.current?.saveAll().then(()=>{if(![...drafts.current.values()].some(paintDraftDirty))finishLeave(true);})}>{text('保存全部并离开','Save all and leave')}</button></div></Dialog>}
   </section>;

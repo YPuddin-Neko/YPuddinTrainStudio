@@ -5,6 +5,7 @@ import { Brush, ChevronLeft, ChevronRight, Eraser, Hand, Pipette, Redo2, Undo2, 
 import { useWorkspaceText } from '../../utils/workspaceText';
 import { formatApiError } from '../../utils/errors';
 import { ApiError } from '../../api/types';
+import { apiUrl } from '../../api/client';
 import { MaskDocument, imagePoint, paintSegment, type MaskOperation } from './maskDocument';
 import { PaintDocument, type PaintStroke } from './paintDocument';
 import { loadPaint, restorePaint, savePaint, invalidatePaintCache, type PaintInfo } from './paintApi';
@@ -21,7 +22,9 @@ type Mode = 'paint' | 'mask';
 type Tool = 'brush' | 'erase' | 'maskErase' | 'pan' | 'pick';
 const maskStrokeValues = { brush: 255, erase: 0, maskErase: 255 } as const;
 export type ImageEditorIdentity = { datasetId: string; imageId: string; relPath: string };
-export type ImageEditorNavigationTarget = ImageEditorIdentity & { position: number; total: number };
+type IndexedImageSize = { width?: number | null; height?: number | null };
+type IndexedPaintImage = ImageEditorIdentity & IndexedImageSize;
+export type ImageEditorNavigationTarget = IndexedPaintImage & { position: number; total: number };
 type NavigationChoice = -1 | 1 | ImageEditorNavigationTarget;
 export interface ImageEditorHandle {
   requestImage: (target: ImageEditorNavigationTarget) => void;
@@ -39,7 +42,7 @@ interface Props {
   inline?: boolean; readOnly?: boolean; refreshKey?: string; gallery?: React.ReactNode;
   drafts?: PaintDraftStore; onDraftsChange?: () => void; onStateChange?: (state: PaintEditorState) => void;
 
-  datasetId: string; imageId: string; relPath: string;
+  datasetId: string; imageId: string; relPath: string; indexedSize?: IndexedImageSize;
   onClose: () => void; onSaved: (info?: PaintInfo, signal?: AbortSignal, datasetId?: string, batch?: boolean) => void | Promise<void>;
   onBatchSaved?: () => Promise<void>;
   navigation?: {
@@ -51,7 +54,14 @@ interface Props {
   navigationError?: string;
   onReloadList?: () => void;
 }
-const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEditor({datasetId,imageId,relPath,onClose,onSaved,onEnableTraining,navigation,navigationError,onReloadList,inline=false,readOnly=false,refreshKey,gallery,drafts,onDraftsChange,onStateChange,onBatchSaved}:Props, ref) {
+function InlinePaintPreview({ datasetId, imageId }: IndexedPaintImage) {
+  const [decoded, setDecoded] = React.useState(false);
+  const src = apiUrl(`/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(imageId)}/thumb?size=1024&orient=true`);
+  return <img className="image-editor-preview" hidden={!decoded} alt="" src={src}
+    onLoad={()=>setDecoded(true)}/>;
+}
+
+const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEditor({datasetId,imageId,relPath,indexedSize,onClose,onSaved,onEnableTraining,navigation,navigationError,onReloadList,inline=false,readOnly=false,refreshKey,gallery,drafts,onDraftsChange,onStateChange,onBatchSaved}:Props, ref) {
   const text = useWorkspaceText();
   const { confirm, confirmation } = useConfirmation();
   const [mode,setMode] = React.useState<Mode>(inline ? 'mask' : 'paint');
@@ -68,7 +78,9 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
   const [saving,setSaving] = React.useState(false);
   const [switching,setSwitching] = React.useState(false);
   const [pendingSwitch,setPendingSwitch] = React.useState<NavigationChoice|null>(null);
-  const [switchError,setSwitchError] = React.useState('');
+  const [switchError,setSwitchError] = React.useState<{message:string;choice:NavigationChoice}|null>(null);
+  const [loadingTarget,setLoadingTarget] = React.useState<IndexedPaintImage|null>(null);
+  const [showSwitchFeedback,setShowSwitchFeedback] = React.useState(false);
   const [error,setError] = React.useState('');
   const [requiresReopen,setRequiresReopen] = React.useState(false);
   const [message,setMessage] = React.useState('');
@@ -91,6 +103,12 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
   const switchSequence = React.useRef(0);
   const busy = saving || switching || pendingSwitch!==null;
   const unavailable = loading || !verified;
+  const hasInfo = info !== null;
+  const showInlineLoading = inline && ((loading && !error) || switching);
+  const displayed = switching && showSwitchFeedback && loadingTarget ? loadingTarget : {
+    datasetId, ...identity.current, width:info?.width ?? indexedSize?.width, height:info?.height ?? indexedSize?.height,
+  };
+  const showPreview = showInlineLoading && (!switching || showSwitchFeedback) && !maskOnly && (displayed.width ?? 0) * (displayed.height ?? 0) >= 8_000_000;
   const canvas = React.useRef<HTMLCanvasElement>(null);
   const viewport = React.useRef<HTMLDivElement>(null);
   const dialog = React.useRef<HTMLElement>(null);
@@ -162,7 +180,12 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
       if(pendingSync.current){await savedCallback.current(loaded.info,controller.signal);if(!controller.signal.aborted)pendingSync.current=null;}
     }).catch(error=>{if(!controller.signal.aborted)reportError(error);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
-  },[datasetId,reload,refreshKey,install]);
+  },[datasetId,reload,refreshKey,inline,install]);
+  React.useEffect(()=>{
+    if(!inline||!switching){setShowSwitchFeedback(false);return;}
+    const timer=window.setTimeout(()=>setShowSwitchFeedback(true),120);
+    return()=>window.clearTimeout(timer);
+  },[inline,switching]);
   React.useLayoutEffect(()=>{renderView();},[revision,renderView,loading]);
   React.useEffect(()=>{if(inline&&!loading&&verified)capture();},[revision,inline,loading,verified,capture]);
   React.useEffect(()=>{
@@ -176,11 +199,11 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
     // Scrollbars must not change the fit scale after a wheel zoom.
     const update=()=>setBounds({width:host.offsetWidth||900,height:host.offsetHeight||550});update();
     const observer=new ResizeObserver(update);observer.observe(host);return()=>observer.disconnect();
-  },[loading]);
+  },[loading,hasInfo]);
   React.useEffect(()=>{
-    const unload=(event:BeforeUnloadEvent)=>{if(dirty()||actionBusy.current){event.preventDefault();event.returnValue='';}};
+    const unload=(event:BeforeUnloadEvent)=>{if(dirty()||saving||(!inline&&actionBusy.current)){event.preventDefault();event.returnValue='';}};
     window.addEventListener('beforeunload',unload);return()=>window.removeEventListener('beforeunload',unload);
-  },[saving]);
+  },[inline,saving]);
   const close=async()=>{
     if(actionBusy.current)return;
     if(dirty()&&!await confirm({title:text('放弃图片与遮罩修改','Discard image and mask edits'),message:text('图片或遮罩尚未保存，放弃这些修改并关闭？','Discard the unsaved image and mask changes?'),confirmLabel:text('放弃并关闭','Discard and close'),danger:true}))return;
@@ -234,7 +257,7 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
     stroke.current.points.push(at);schedule();
   };
   const current=mode==='paint'?paint.current:mask.current;
-  React.useEffect(()=>{onStateChange?.({dirty:dirty(),canUndo:inline?timeline.current.position>0:!!current?.canUndo,canRedo:inline?timeline.current.position<timeline.current.modes.length:!!current?.canRedo,canRestore:!!info?.can_restore&&!unavailable&&!requiresReopen,busy:busy||loading,switching,available:!!info&&!unavailable&&!requiresReopen,message:error||switchError||message});},[onStateChange,revision,busy,switching,loading,info,unavailable,requiresReopen,error,switchError,message,current,inline]);
+  React.useEffect(()=>{onStateChange?.({dirty:dirty(),canUndo:inline?timeline.current.position>0:!!current?.canUndo,canRedo:inline?timeline.current.position<timeline.current.modes.length:!!current?.canRedo,canRestore:!!info?.can_restore&&!unavailable&&!requiresReopen,busy:busy||loading,saving,switching,available:!!info&&!unavailable&&!requiresReopen,message:error||switchError?.message||message});},[onStateChange,revision,busy,saving,switching,loading,info,unavailable,requiresReopen,error,switchError,message,current,inline]);
 
   const history=(redo=false)=>{
     if(readOnly||actionBusy.current||unavailable||stroke.current)return;
@@ -257,11 +280,13 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
         paint.current.markSaved();mask.current.markSaved();pendingSync.current=committed;
         drafts?.delete(paintDraftKey(datasetId,committed.rel_path));onDraftsChange?.();
         // Re-read encoded pixels (e.g. JPEG) so the next brush operation starts from the file actually saved.
+        if(inline)setLoading(true);
         const controller=new AbortController();readController.current=controller;
         const loaded=await loadPaint(datasetId,committed.image_id,committed.rel_path,controller.signal);
         if(!mounted.current||controller.signal.aborted)return false;
         drafts?.delete(paintDraftKey(datasetId,committed.rel_path));onDraftsChange?.();
         install(loaded,false);
+        if(inline)setLoading(false);
         reloaded=true;
       }
       if(pendingSync.current){await onSaved(pendingSync.current,readController.current?.signal);if(!mounted.current)return false;pendingSync.current=null;}
@@ -329,13 +354,15 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
   const performSwitch=async(choice:NavigationChoice,saveFirst:boolean,origin:ImageEditorIdentity={datasetId,...identity.current})=>{
     if(!navigation)return;
     const sequence=++switchSequence.current;
-    setPendingSwitch(null);setSwitching(true);setSwitchError('');
+    setPendingSwitch(null);setSwitching(true);setSwitchError(null);setLoadingTarget(null);
     const controller=new AbortController();readController.current=controller;switchController.current=controller;
     switchTarget.current=typeof choice==='number'?origin:choice;
+    let retry=choice;
     try{
       const target=typeof choice==='number' ? await navigation.resolve(choice,origin,controller.signal) : choice;
       if(!mounted.current||controller.signal.aborted||!target)return;
       switchTarget.current=target;
+      retry=target;
       // Resolve before saving: modified-time sorting can move the current image after a write.
       if(saveFirst&&!await persist())return;
       if(pendingSync.current){
@@ -345,6 +372,7 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
       }
       if(!mounted.current||controller.signal.aborted)return;
       readController.current=controller;
+      if(inline)setLoadingTarget(target);
       const loaded=await loadPaint(target.datasetId,target.imageId,target.relPath,controller.signal);
       if(!mounted.current||controller.signal.aborted)return;
       install(loaded);
@@ -353,17 +381,32 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
       if(cursor.current)cursor.current.style.visibility='hidden';
       setMessage('');setError('');setRequiresReopen(false);pendingSync.current=null;
     }catch(error){
-      if(mounted.current&&!controller.signal.aborted)setSwitchError(`${text('切换失败：','Could not switch images: ')}${formatApiError(error)}`);
+      if(mounted.current&&!controller.signal.aborted)setSwitchError({message:`${text('切换失败：','Could not switch images: ')}${formatApiError(error)}`,choice:retry});
     }finally{
       controller.abort();
       if(sequence===switchSequence.current){switchController.current=null;switchTarget.current=null;actionBusy.current=false;if(mounted.current)setSwitching(false);}
     }
   };
-  const requestSwitch=(choice:NavigationChoice)=>{
-    if((actionBusy.current&&!(inline&&switchController.current))||unavailable||!info||!navigation)return;
+  const requestSwitch=(choice:NavigationChoice,focusDirection: -1 | 1 | null = null)=>{
+    if((actionBusy.current&&!(inline&&switchController.current))||(!inline&&unavailable)||!navigation)return;
     const origin=switchTarget.current??{datasetId,...identity.current};
+    if(inline&&typeof choice==='number'){
+      const reader=readController.current;
+      const sequence=switchSequence.current;
+      const signal=switchController.current?.signal ?? new AbortController().signal;
+      const stillCurrent=()=>mounted.current&&!signal.aborted&&readController.current===reader&&switchSequence.current===sequence;
+      // A direction at the end of the gallery must leave the current read running.
+      void navigation.resolve(choice,origin,signal).then(target=>{
+        if(target&&stillCurrent())requestSwitch(target,choice);
+      }).catch(error=>{
+        if(stillCurrent())setSwitchError({message:`${text('切换失败：','Could not switch images: ')}${formatApiError(error)}`,choice});
+      });
+      return;
+    }
     switchController.current?.abort();
-    returnFocus.current=typeof choice==='number' ? choice : null;
+    if(inline&&loading){readController.current?.abort();setLoading(false);setShowSwitchFeedback(true);}
+    if(inline&&!info)setError('');
+    returnFocus.current=typeof choice==='number' ? choice : focusDirection;
     finishStroke();actionBusy.current=true;
     if(inline){capture();void performSwitch(choice,false,origin);}
     else if(dirty()){pendingChoice.current=choice;setPendingSwitch(choice);}
@@ -417,6 +460,7 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
   React.useImperativeHandle(ref,()=>({
     isDirty:dirty,beforeLeave,
     prepareForOperation:async()=>{
+      if(inline&&switchController.current)cancelSwitch();
       capture();
       if(drafts&&[...drafts.values()].some(paintDraftDirty)){
         if(!await confirm({title:text('先保存图片修改','Save image edits first'),message:text('自动遮罩会更新文件。先保存全部草稿再开始？','Automatic masks update files. Save all drafts before starting?'),confirmLabel:text('保存全部并继续','Save all and continue')}))return false;
@@ -426,26 +470,29 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
     },
     saveCurrent:()=>save(),saveAll,undo:()=>history(),redo:()=>history(true),discard:reloadImage,restore,
     requestImage:target=>{
-      if(target.datasetId===datasetId&&target.relPath===identity.current.relPath){if(switchController.current&&!saving)cancelSwitch();return;}
+      if(target.datasetId===datasetId&&target.relPath===identity.current.relPath&&(verified||loading)){
+        if(switchController.current&&!saving)cancelSwitch();
+        return;
+      }
       if(switchTarget.current?.datasetId===target.datasetId&&switchTarget.current.relPath===target.relPath)return;
       requestSwitch(target);
     },
   }));
   const inlineTools=<>
-    <div className="image-editor-tool-group"><span>{text('模式','Mode')}</span><div className="ui-segmented" role="tablist" aria-label={text('编辑模式','Editing mode')}>{(['paint','mask'] as const).map(value=><button key={value} type="button" role="tab" aria-selected={mode===value} disabled={busy} onClick={()=>changeMode(value)}>{value==='paint'?text('图像涂抹','Image paint'):text('训练遮罩','Training mask')}</button>)}<SlidingIndicator className="ui-segmented-thumb"/></div></div>
+    <div className="image-editor-tool-group"><span>{text('模式','Mode')}</span><div className="ui-segmented" role="tablist" aria-label={text('编辑模式','Editing mode')}>{(['paint','mask'] as const).map(value=><button key={value} type="button" role="tab" aria-selected={mode===value} disabled={saving} onClick={()=>changeMode(value)}>{value==='paint'?text('图像涂抹','Image paint'):text('训练遮罩','Training mask')}</button>)}<SlidingIndicator className="ui-segmented-thumb"/></div></div>
     <div className="image-editor-tool-group"><span>{text('工具','Tools')}</span><div className={`image-editor-inline-tools${mode==='paint'?' is-paint':''}`} role="group" aria-label={text('绘制工具','Drawing tools')}>
-      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool===(mode==='mask'?'erase':'brush')} title={mode==='mask'?text('画笔涂黑的区域不参与训练','Paint ignored areas black'):text('使用所选颜色涂抹原图','Paint with the selected color')} disabled={readOnly||busy||unavailable} onClick={()=>setTool(mode==='mask'?'erase':'brush')}><Brush size={13}/>{text('画笔','Brush')}</button>
-      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool===(mode==='mask'?'maskErase':'erase')} title={mode==='mask'?text('擦除遮罩，恢复参与训练','Erase the mask to include the area in training'):text('擦回本次编辑前的原图','Restore pixels from before this edit')} disabled={readOnly||busy||unavailable} onClick={()=>setTool(mode==='mask'?'maskErase':'erase')}><Eraser size={13}/>{text('橡皮擦','Eraser')}</button>
-      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool==='pan'} disabled={busy||unavailable} onClick={()=>setTool('pan')}><Hand size={13}/>{text('移动','Pan')}</button>
-      {mode==='paint'&&<button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool==='pick'} disabled={busy||unavailable} onClick={()=>setTool('pick')}><Pipette size={13}/>{text('取色','Pick')}</button>}
+      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool===(mode==='mask'?'erase':'brush')} title={mode==='mask'?text('画笔涂黑的区域不参与训练','Paint ignored areas black'):text('使用所选颜色涂抹原图','Paint with the selected color')} disabled={readOnly||saving} onClick={()=>setTool(mode==='mask'?'erase':'brush')}><Brush size={13}/>{text('画笔','Brush')}</button>
+      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool===(mode==='mask'?'maskErase':'erase')} title={mode==='mask'?text('擦除遮罩，恢复参与训练','Erase the mask to include the area in training'):text('擦回本次编辑前的原图','Restore pixels from before this edit')} disabled={readOnly||saving} onClick={()=>setTool(mode==='mask'?'maskErase':'erase')}><Eraser size={13}/>{text('橡皮擦','Eraser')}</button>
+      <button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool==='pan'} disabled={saving} onClick={()=>setTool('pan')}><Hand size={13}/>{text('移动','Pan')}</button>
+      {mode==='paint'&&<button type="button" className="ui-btn ui-btn-sm" aria-pressed={tool==='pick'} disabled={saving} onClick={()=>setTool('pick')}><Pipette size={13}/>{text('取色','Pick')}</button>}
     </div></div>
     <div className="image-editor-tool-group"><span>{text('笔刷','Brush')}</span>
-      <label className="image-editor-control-row"><span>{text('大小','Size')}</span><input aria-label={text('笔刷直径','Brush diameter')} type="range" min={1} max={1024} value={diameter} disabled={busy} onChange={event=>setDiameter(Number(event.target.value))}/><input aria-label={text('笔刷像素','Brush pixels')} type="number" min={1} max={1024} value={diameter} disabled={busy} onChange={event=>setDiameter(Math.max(1,Math.min(1024,Number(event.target.value)||1)))}/><small>px</small></label>
-      {mode==='paint'&&<label className="image-editor-color-row"><span>{text('颜色','Color')}</span><input type="color" aria-label={text('涂抹颜色','Paint color')} value={color} disabled={busy||unavailable} onChange={event=>setColor(event.target.value)}/></label>}
+      <label className="image-editor-control-row"><span>{text('大小','Size')}</span><input aria-label={text('笔刷直径','Brush diameter')} type="range" min={1} max={1024} value={diameter} disabled={saving} onChange={event=>setDiameter(Number(event.target.value))}/><input aria-label={text('笔刷像素','Brush pixels')} type="number" min={1} max={1024} value={diameter} disabled={saving} onChange={event=>setDiameter(Math.max(1,Math.min(1024,Number(event.target.value)||1)))}/><small>px</small></label>
+      {mode==='paint'&&<label className="image-editor-color-row"><span>{text('颜色','Color')}</span><input type="color" aria-label={text('涂抹颜色','Paint color')} value={color} disabled={readOnly||saving} onChange={event=>setColor(event.target.value)}/></label>}
     </div>
     <div className="image-editor-tool-group"><span>{text('显示与缩放','Display and zoom')}</span>
-      {mode==='mask'&&<><label className="image-editor-control-row"><span>{text('叠加','Overlay')}</span><input aria-label={text('叠加透明度','Overlay opacity')} type="range" min={0} max={1} step={.05} value={opacity} disabled={busy} onChange={event=>setOpacity(Number(event.target.value))}/><input aria-label={text('叠加透明度百分比','Overlay opacity percent')} type="number" min={0} max={100} step={5} value={Math.round(opacity*100)} disabled={busy} onChange={event=>setOpacity(Math.max(0,Math.min(100,Number(event.target.value)||0))/100)}/><small>%</small></label><Switch disabled={busy} checked={maskOnly} onCheckedChange={setMaskOnly}>{text('仅看遮罩','Mask only')}</Switch></>}
-      <div className="image-editor-zoom-row"><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('缩小','Zoom out')} disabled={busy} onClick={()=>setZoom(value=>Math.max(.25,value/1.5))}><ZoomOut size={14}/></button><button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={resetView}>{text('适应','Fit')} {Math.round(scale*100)}%</button><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('放大','Zoom in')} disabled={busy} onClick={()=>setZoom(value=>Math.min(8,value*1.5))}><ZoomIn size={14}/></button></div>
+      {mode==='mask'&&<><label className="image-editor-control-row"><span>{text('叠加','Overlay')}</span><input aria-label={text('叠加透明度','Overlay opacity')} type="range" min={0} max={1} step={.05} value={opacity} disabled={saving} onChange={event=>setOpacity(Number(event.target.value))}/><input aria-label={text('叠加透明度百分比','Overlay opacity percent')} type="number" min={0} max={100} step={5} value={Math.round(opacity*100)} disabled={saving} onChange={event=>setOpacity(Math.max(0,Math.min(100,Number(event.target.value)||0))/100)}/><small>%</small></label><Switch disabled={saving} checked={maskOnly} onCheckedChange={setMaskOnly}>{text('仅看遮罩','Mask only')}</Switch></>}
+      <div className="image-editor-zoom-row"><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('缩小','Zoom out')} disabled={busy||unavailable} onClick={()=>setZoom(value=>Math.max(.25,value/1.5))}><ZoomOut size={14}/></button><button type="button" className="ui-btn ui-btn-sm" disabled={busy||unavailable} onClick={resetView}>{text('适应','Fit')} {Math.round(scale*100)}%</button><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('放大','Zoom in')} disabled={busy||unavailable} onClick={()=>setZoom(value=>Math.min(8,value*1.5))}><ZoomIn size={14}/></button></div>
     </div>
     <div className="image-editor-tool-group image-editor-mask-actions">{mode==='mask'?<><button type="button" className="ui-btn ui-btn-sm" disabled={readOnly||busy||unavailable} onClick={()=>operation({kind:'fill',value:255})}>{text('全白','All white')}</button><button type="button" className="ui-btn ui-btn-sm" disabled={readOnly||busy||unavailable} onClick={()=>operation({kind:'fill',value:0})}>{text('全黑','All black')}</button><button type="button" className="ui-btn ui-btn-sm" disabled={readOnly||busy||unavailable} onClick={()=>operation({kind:'invert'})}>{text('反转','Invert')}</button></>:<button type="button" className="ui-btn ui-btn-sm" disabled={readOnly||busy||unavailable} onClick={()=>{paint.current?.apply({kind:'clear'});recordOperation('paint');setMessage('');redraw();}}>{text('清除本次涂抹','Clear session paint')}</button>}</div>
   </>;
@@ -479,13 +526,20 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
         <button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('缩小','Zoom out')} title={text('缩小','Zoom out')} disabled={busy} onClick={()=>setZoom(value=>Math.max(.25,value/1.5))}><ZoomOut size={14}/></button><button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={()=>{setZoom(1);viewport.current?.scrollTo(0,0);}}>{text('适应','Fit')} {Math.round(scale*100)}%</button><button type="button" className="ui-btn ui-btn-sm ui-btn-icon" aria-label={text('放大','Zoom in')} title={text('放大','Zoom in')} disabled={busy} onClick={()=>setZoom(value=>Math.min(8,value*1.5))}><ZoomIn size={14}/></button>
       </div>
       <p className="image-editor-hint">{text('滚轮缩放，中键拖动。','Scroll to zoom; drag with the middle mouse button.')} {mode==='paint'?text('Alt + 点击取色；擦回原图可恢复本次编辑前的像素。','Alt + click picks a color. Erase restores pixels from before this editing session.'):text('白色参与训练，黑色忽略；红色为忽略区域。无独立遮罩时使用图片透明度。','White trains, black is ignored; red marks ignored areas. Without a separate mask, image transparency is used.')}</p>
-      </>}</aside><div className="image-editor-canvas-area" aria-busy={busy||loading}>
-      {error&&<p className="image-editor-status" role="alert">{error} {requiresReopen?<><span>{text('图片身份或文件已变化，请刷新列表后重新打开。','The image identity or files changed. Refresh the list and reopen the image.')}</span><button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={()=>void closeAndRefresh()}>{text('关闭并刷新列表','Close and refresh list')}</button></>:<button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={()=>void reloadImage()}>{text('重新读取','Reload')}</button>}</p>}
+      </>}</aside><div className="image-editor-canvas-area">
+      {error&&<p className="image-editor-status" role="alert">{error} {inline&&!info?<button type="button" className="ui-btn ui-btn-sm" disabled={busy||loading} onClick={()=>setReload(value=>value+1)}>{text('重试','Retry')}</button>:requiresReopen?<><span>{text('图片身份或文件已变化，请刷新列表后重新打开。','The image identity or files changed. Refresh the list and reopen the image.')}</span><button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={()=>void closeAndRefresh()}>{text('关闭并刷新列表','Close and refresh list')}</button></>:<button type="button" className="ui-btn ui-btn-sm" disabled={busy} onClick={()=>void reloadImage()}>{text('重新读取','Reload')}</button>}</p>}
       {!inline&&switching&&<LoadingNote className="image-editor-status" label={text('正在切换图片…','Switching images…')}/>}
-      {switchError&&<p className="image-editor-status" role="alert">{switchError}</p>}
+      {switchError&&<p className="image-editor-status" role="alert">{switchError.message} {inline&&<button type="button" className="ui-btn ui-btn-sm" disabled={busy||loading} onClick={()=>requestSwitch(switchError.choice)}>{text('重试','Retry')}</button>}</p>}
       {navigationError&&<p className="image-editor-status" role="alert">{navigationError}</p>}
-      {loading&&(!inline||!info)?<LoadingNote block className="image-editor-loading" label={text('正在读取图片与遮罩…','Loading image and mask…')}/>:info&&<div ref={viewport} {...viewportEvents} className="image-editor-viewport" data-testid="paint-viewport" style={{cursor:panning?'grabbing':tool==='pan'?'grab':undefined}}><div className="image-editor-stage" style={{width:Math.max(1,info.width*scale),height:Math.max(1,info.height*scale)}}><canvas ref={canvas} aria-label={text('图像与遮罩绘制画布','Image and mask drawing canvas')} tabIndex={0} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finishStroke} onPointerCancel={finishStroke} onLostPointerCapture={finishStroke} onPointerLeave={()=>{if(cursor.current)cursor.current.style.visibility='hidden';}} style={{cursor:panning?'grabbing':tool==='pan'?'grab':tool==='pick'?'copy':'crosshair'}}/><div ref={cursor} aria-hidden="true" className="image-editor-cursor" style={{visibility:'hidden',width:diameter*scale,height:diameter*scale}}/></div></div>}
-      {inline&&info&&<div className="image-editor-canvas-info"><span title={identity.current.relPath}>{identity.current.relPath}</span><span>{info.width} × {info.height}</span>{loading&&<LoadingNote label={text('读取中…','Loading…')}/>}</div>}
+      {loading&&!inline?<LoadingNote block className="image-editor-loading" label={text('正在读取图片与遮罩…','Loading image and mask…')}/>:info&&<div ref={viewport} {...viewportEvents} className="image-editor-viewport" aria-busy={busy||loading} data-testid="paint-viewport" style={{cursor:panning?'grabbing':tool==='pan'?'grab':undefined}}><div className="image-editor-stage" style={{width:Math.max(1,info.width*scale),height:Math.max(1,info.height*scale)}}><canvas ref={canvas} aria-label={text('图像与遮罩绘制画布','Image and mask drawing canvas')} aria-disabled={busy||unavailable||readOnly} tabIndex={0} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={finishStroke} onPointerCancel={finishStroke} onLostPointerCapture={finishStroke} onPointerLeave={()=>{if(cursor.current)cursor.current.style.visibility='hidden';}} style={{cursor:panning?'grabbing':tool==='pan'?'grab':tool==='pick'?'copy':'crosshair'}}/><div ref={cursor} aria-hidden="true" className="image-editor-cursor" style={{visibility:'hidden',width:diameter*scale,height:diameter*scale}}/></div></div>}
+      {showPreview&&<InlinePaintPreview key={JSON.stringify([displayed.datasetId,displayed.imageId,displayed.relPath])} {...displayed}/>}
+      {inline&&<div className="image-editor-load-feedback" aria-hidden={!showInlineLoading}>
+        <LoadingNote className="dataset-loading-pill" label={text('加载中…','Loading…')}/>
+      </div>}
+      {inline&&<div className="image-editor-canvas-info">
+        <span title={displayed.relPath}>{displayed.relPath}</span>
+        {displayed.width&&displayed.height&&<span>{displayed.width} × {displayed.height}</span>}
+      </div>}
       {!inline&&message&&<p role="status" className="image-editor-status">{message}</p>}
       </div>{!inline&&<footer><small>{dirty()?text('有未保存修改','Unsaved changes'):text('已同步','Up to date')} · {text('Ctrl/Cmd + Z 撤销，Ctrl/Cmd + S 保存','Ctrl/Cmd + Z to undo, Ctrl/Cmd + S to save')}</small><div className="image-editor-footer-actions"><button type="button" className="ui-btn" disabled={readOnly||busy||unavailable||requiresReopen||!info?.can_restore} onClick={()=>void restore()}>{text('恢复上次保存前','Restore previous save')}</button>{!inline&&<button type="button" className="ui-btn" disabled={busy} onClick={close}>{text('返回图片列表','Back to images')}</button>}<button type="button" className="ui-btn ui-btn-primary" disabled={readOnly||busy||unavailable||requiresReopen||!info||!dirty()} onClick={()=>void save()}>{saving?text('保存中…','Saving…'):text('保存修改','Save changes')}</button>{mode==='mask'&&onEnableTraining&&<button type="button" className="ui-btn" disabled={readOnly||busy||unavailable||requiresReopen||!info} onClick={()=>void save(true)}>{text('保存并启用遮罩训练','Save and enable masked training')}</button>}</div></footer>}
     </section>;

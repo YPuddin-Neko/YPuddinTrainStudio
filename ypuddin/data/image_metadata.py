@@ -27,6 +27,12 @@ def has_color_key(image: Image.Image) -> bool:
     )
 
 
+def has_mask_pixels(image: Image.Image) -> bool:
+    """Only a weight below full white changes the training area."""
+    gray = image if image.mode == "L" else image.convert("L")
+    return gray.getextrema()[0] < 255
+
+
 def has_transparent_pixels(image: Image.Image) -> bool:
     """Whether any pixel is transparent or semi-transparent; a fully opaque alpha channel is not."""
     alpha = alpha_channel(image)

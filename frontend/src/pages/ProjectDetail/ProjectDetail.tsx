@@ -89,8 +89,8 @@ function ProjectDetailContent({projectId: id, versionId}: {projectId: string; ve
     if (datasetRefresh.current) return datasetRefresh.current;
     const pending = (async () => {
       checkFolders.current = checkNow;
-      // A scan can emit dataset.changed before this request returns. Reuse it.
-      const result = await refetchDatasets({ cancelRefetch: false });
+      // The 'refreshing' request can still be reading the old counts when 'indexed' arrives.
+      const result = await refetchDatasets();
       if (result.isError) return false;
       await refreshDatasetViews(result.data || []);
       return true;
@@ -100,15 +100,23 @@ function ProjectDetailContent({projectId: id, versionId}: {projectId: string; ve
     void pending.then(clear, clear);
     return pending;
   }, [refetchDatasets, refreshDatasetViews]);
-  const previousIndexes = useRef(new Map<string, string | undefined>());
+  // Paint saves update their own gallery once per batch. Only background scans need a separate read.
+  const pendingIndexes = useRef(new Set<string>());
+  const finishIndex = useCallback((datasetId: string) => {
+    if (!pendingIndexes.current.delete(datasetId)) return false;
+    void client.invalidateQueries({ queryKey: ['dataset-image-catalog', datasetId] });
+    return true;
+  }, [client]);
   useEffect(() => {
     const rows = datasetsQuery.data || [];
-    const state = (row: WorkspaceDataset) => row.refreshing ? 'refreshing' : row.index_status;
-    const completed = rows.some(row => ['indexing', 'refreshing'].includes(previousIndexes.current.get(row.source.id) || '') && state(row) === 'ready');
-    previousIndexes.current = new Map(rows.map(row => [row.source.id, state(row)]));
+    let completed = false;
+    for (const row of rows) {
+      if (row.refreshing || row.index_status === 'indexing') pendingIndexes.current.add(row.source.id);
+      else if (row.index_status === 'ready' && finishIndex(row.source.id)) completed = true;
+    }
     // A refresh in progress reloads the views itself once its list arrives.
     if (completed && !datasetRefresh.current) void refreshDatasetViews(rows);
-  }, [datasetsQuery.data, refreshDatasetViews]);
+  }, [datasetsQuery.data, finishIndex, refreshDatasetViews]);
   const imported = () => { void configQuery.refetch({ cancelRefetch: false }); return refreshDatasets(); };
   const datasetView = step === 'data' ? `data/${params.get('data_step') || 'datasets'}` : step;
   const previousDatasetView = useRef(datasetView);
@@ -124,6 +132,10 @@ function ProjectDetailContent({projectId: id, versionId}: {projectId: string; ve
     if (event.project_id && event.project_id !== id || event.version_id && event.version_id !== versionId) return;
     // An event naming only a dataset concerns this page when it is one of this version's datasets.
     if (!(event.dataset_id && datasetIds.has(event.dataset_id)) && !(event.project_id && event.version_id)) return;
+    if (event.dataset_id && event.reason === 'refreshing') pendingIndexes.current.add(event.dataset_id);
+    if (event.dataset_id && event.reason === 'indexed' && finishIndex(event.dataset_id) && datasetRefresh.current) {
+      void refetchDatasets();
+    }
     if (event.reason === 'refreshing' || CONTENT_EDITS.has(event.reason || '')) { void refetchDatasets({ cancelRefetch: false }); return; }
     void imported();
   });

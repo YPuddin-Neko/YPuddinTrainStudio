@@ -1,7 +1,7 @@
 """Dataset indexes follow files changed outside the studio without making readers wait.
 
 A page that shows a dataset asks for a check at most every ``CHECK_INTERVAL`` seconds. The check
-lists the folder and compares image sizes and change times, and which captions and masks exist,
+lists the folder and compares image and mask file identities and which captions exist
 with the signature stored by the last index. Only a difference re-indexes, in the
 background and listed in the task center; edits are never refused because of it.
 
@@ -14,16 +14,21 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import stat
 import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from ypuddin.data.index import FolderFiles, SourceListing, _caption_siblings, list_source
+from PIL import Image
+
+from ypuddin.data.image_metadata import has_mask_pixels
+from ypuddin.data.index import FolderFiles, SourceListing, _caption_siblings, list_source, stat_signature
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +44,26 @@ def _hash(value: Any) -> int:
     return int.from_bytes(hashlib.blake2b(payload, digest_size=16).digest(), "big")
 
 
+@lru_cache(maxsize=8192)
+def _mask_content(path: Path, signature: str) -> bool:
+    # A paint save reindexes the directory. Never decode all unchanged masks again.
+    try:
+        with Image.open(path) as image:
+            return has_mask_pixels(image)
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        # Keep a damaged file visible for dataset inspection, never classify it as blank.
+        log.warning("Cannot read training mask %s: %s", path, exc)
+        return True
+
+
+def indexed_mask(path: str | None) -> bool:
+    if not path:
+        return False
+    mask = Path(path)
+    metadata = mask.lstat()
+    return not stat.S_ISREG(metadata.st_mode) or _mask_content(mask, stat_signature(metadata))
+
+
 def _entry(root: Path, image: Path, stat: Any, caption: str | None, mask: str | None) -> int:
     """One image's part of the signature: what its index record depends on."""
     return _hash([
@@ -48,7 +73,7 @@ def _entry(root: Path, image: Path, stat: Any, caption: str | None, mask: str | 
         # Free with the same stat: a replacement that kept the old time and size still shows.
         stat.st_ctime_ns,
         Path(caption).name if caption else None,
-        Path(mask).name if mask else None,
+        [Path(mask).name, stat_signature(Path(mask).lstat())] if mask else None,
     ])
 
 

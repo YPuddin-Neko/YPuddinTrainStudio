@@ -132,11 +132,14 @@ function TrainingMaskEditor({ datasetId, imageId, relPath, onClose, onSaved, onE
     if (!doc.current || !info || saving) return;
     finishStroke(); setSaving(true); setError(''); setMessage('');
     try {
+      let result = info;
       if (doc.current.dirty || !info.has_mask) {
-        const result = await saveMask(datasetId, imageId, relPath, info, doc.current.pixels);
+        result = await saveMask(datasetId, imageId, relPath, info, doc.current.pixels);
         doc.current.markSaved(); setInfo(result); onSaved(); redraw();
       }
-      setMessage(text('遮罩已保存，下次训练会读取最新文件。', 'Mask saved. The next training run will read the updated file.'));
+      setMessage(!result.has_mask
+        ? text('已清空遮罩。', 'Mask cleared.')
+        : text('遮罩已保存，下次训练会读取最新文件。', 'Mask saved. The next training run will read the updated file.'));
       if (enable) await onEnableTraining();
     } catch (error) { setError(formatApiError(error)); } finally { setSaving(false); }
   };
@@ -193,7 +196,7 @@ function TrainingMaskEditor({ datasetId, imageId, relPath, onClose, onSaved, onE
         {message && <p role="status" className="text-sm text-green-700 dark:text-green-400">{message}</p>}
       </div>
       <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-800">
-        <span className="text-xs text-slate-500 dark:text-slate-400">{text('保存为同目录 .mask.png；Ctrl/Cmd+Z 撤销，Ctrl/Cmd+S 保存。', 'Saved beside the image as .mask.png. Ctrl/Cmd+Z to undo; Ctrl/Cmd+S to save.')}</span>
+        <span className="text-xs text-slate-500 dark:text-slate-400">{text('全白表示无忽略区域。Ctrl/Cmd+Z 撤销，Ctrl/Cmd+S 保存。', 'All white includes the entire image. Ctrl/Cmd+Z to undo, Ctrl/Cmd+S to save.')}</span>
         <div className="flex flex-wrap gap-2"><button type="button" className={control} disabled={saving} onClick={close}>{text('返回数据集', 'Back to dataset')}</button><button type="button" className={control} disabled={saving || loading || !info} onClick={() => void save(false)}><Save className="h-4 w-4" />{saving ? text('保存中…', 'Saving…') : text('保存遮罩', 'Save mask')}</button><button type="button" className="ui-btn ui-btn-sm ui-btn-primary" disabled={saving || loading || !info} onClick={() => void save(true)}>{text('保存并启用遮罩训练', 'Save and enable masked training')}</button></div>
       </footer>
     </section>

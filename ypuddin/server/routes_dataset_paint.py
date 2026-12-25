@@ -17,12 +17,13 @@ from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
+from ypuddin.data.image_metadata import has_mask_pixels
 from ypuddin.data.index import IMAGE_EXTS, content_hash
 
 from .dataset_pipeline import DatasetPipeline, _digest, _dump, _stat
 from .db import new_id, now
 from .errors import ApiError
-from .routes_dataset_masks import MAX_PNG_BYTES, _check_size, _inspect
+from .routes_dataset_masks import MAX_PNG_BYTES, _check_size, _inspect, _keep_mask_file
 from .routes_dataset_masks import _resolve as _resolve_mask
 from .routes_dataset_pipeline import pipeline
 from .routes_work import _index_dataset, _records
@@ -100,7 +101,7 @@ def _last(manager: DatasetPipeline, row: dict, image: Path) -> dict | None:
     for item in rows:
         result = json.loads(item["result_json"])
         if result.get("image_path") == str(image) and row["id"] in result.get("dataset_ids", []):
-            if not result.get("undone_by"):
+            if result.get("changes") and not result.get("undone_by"):
                 return {"id": item["id"], "result": result}
     return None
 
@@ -108,7 +109,7 @@ def _last(manager: DatasetPipeline, row: dict, image: Path) -> dict | None:
 def _info(manager: DatasetPipeline, row: dict, image: Path, mask: Path) -> PaintInfo:
     paths = (image, mask, image.with_name(image.stem + ".mask"))
     before = [_stat(path) for path in paths]
-    width, height, source = _inspect(image, mask)
+    width, height, source, active = _inspect(image, mask)
     original = _last(manager, row, image)
     revision = _revision(image, mask)
     can_restore = (
@@ -130,7 +131,7 @@ def _info(manager: DatasetPipeline, row: dict, image: Path, mask: Path) -> Paint
         revision=revision,
         image_id=image_id,
         rel_path=image.relative_to(Path(row["path"]).resolve()).as_posix(),
-        has_mask=source == "sidecar",
+        has_mask=active,
         mask_source=source,
         can_restore=can_restore,
         last_operation_id=original["id"] if original else None,
@@ -362,10 +363,13 @@ def _save(
                         code="paint.shared_mask",
                         status=409,
                     )
-                staged = staged_dir / "mask"
-                gray.save(staged, format="PNG")
-                changes.append(manager._change(work, mask, staged))
-        if not changes:
+                if _keep_mask_file(image, has_mask_pixels(gray), rgba if rgba is not None else pixels):
+                    staged = staged_dir / "mask"
+                    gray.save(staged, format="PNG")
+                    changes.append(manager._change(work, mask, staged))
+                elif mask.is_file():
+                    changes.append(manager._change(work, mask, None))
+        if not changes and gray is None:
             raise ApiError("provide an image or mask to save", code="paint.upload")
         if any(Path(change["target"]) != image for change in changes) and any(
             p != image and p.stem == image.stem and p.suffix.lower() in IMAGE_EXTS
