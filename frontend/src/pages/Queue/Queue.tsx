@@ -44,21 +44,27 @@ function DeviceCell({ job }: { job: Job }) {
   return <><span className="queue-device-list">{devices.map(gpuDeviceLabel).join(', ')}</span><small>{assigned.length ? lastUsed ? text('上次使用', 'Last used') : text('已分配', 'Assigned') : text('申请', 'Requested')}</small></>;
 }
 
-export default function Queue() {
-  const text = useWorkspaceText();
-  const gpuStatus = useQueueDevices(useTelemetryInterval());
-  const location = useLocation();
-  const blocked = gpuStatus.snapshot?.blocked_reason;
-  const [params, setParams] = useSearchParams();
+function readQueueFilters(params: URLSearchParams) {
   const view = params.get('view') as Group;
   const group = view === 'history' && params.get('status') === 'failed' ? 'failed' : groups.includes(view) ? view : 'active';
-  const canArchive = group === 'history' || group === 'failed';
   const page = Math.max(1, Math.floor(Number(params.get('page')) || 1));
   const pageSize = [20, 50, 100].includes(Number(params.get('size'))) ? Number(params.get('size')) : 20;
   const status = statuses[group].find(value => value === params.get('status')) || '', project = params.get('project_id') || '', type = params.get('type') || '', query = params.get('q') || '';
   const mode = params.get('training_mode');
   const modelType = params.get('model_type') || '';
   const trainingMode = type === 'train' && (mode === 'adapter' || mode === 'full') ? mode : '';
+  return { view, group, page, pageSize, status, project, type, query, modelType, trainingMode };
+}
+
+export default function Queue() {
+  const text = useWorkspaceText();
+  const gpuStatus = useQueueDevices(useTelemetryInterval());
+  const location = useLocation();
+  const blocked = gpuStatus.snapshot?.blocked_reason;
+  const [params, setParams] = useSearchParams();
+  const { view, group, page, pageSize, status, project, type, query, modelType, trainingMode } =
+    React.useMemo(() => readQueueFilters(params), [params]);
+  const canArchive = group === 'history' || group === 'failed';
   const typeSelection = trainingMode ? `train:${trainingMode}` : type;
   const scope = JSON.stringify([group, page, pageSize, status, project, type, trainingMode, modelType, query]);
   const [loadedScope, setLoadedScope] = React.useState('');

@@ -69,8 +69,7 @@ export function useXyzResultNavigation(
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const write = (progress: number) => {
       const eased = 1 - (1 - progress) ** 3;
-      element.scrollLeft = from.left + (left - from.left) * eased;
-      element.scrollTop = from.top + (top - from.top) * eased;
+      element.scrollTo(from.left + (left - from.left) * eased, from.top + (top - from.top) * eased);
       written.current = offsetOf(element);
     };
     if (motion.matches || (from.left === left && from.top === top)) { write(1); return; }
