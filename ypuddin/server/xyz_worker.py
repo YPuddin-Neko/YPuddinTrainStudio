@@ -8,7 +8,7 @@ import math
 import os
 import sys
 import time
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from ypuddin.models.precision import model_load_precision
@@ -312,6 +312,25 @@ def write_grids(output, request, manifest):
     manifest["grids"] = grids
 
 
+@contextmanager
+def _sampling_tf32(device, enabled: bool):
+    if device.type != "cuda":
+        yield
+        return
+
+    import torch
+
+    matmul_precision = torch.get_float32_matmul_precision()
+    cudnn_tf32 = torch.backends.cudnn.allow_tf32
+    try:
+        torch.set_float32_matmul_precision("high" if enabled else "highest")
+        torch.backends.cudnn.allow_tf32 = enabled
+        yield
+    finally:
+        torch.set_float32_matmul_precision(matmul_precision)
+        torch.backends.cudnn.allow_tf32 = cudnn_tf32
+
+
 def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels | None = None):
     """Draw every cell of the request. ``models`` keeps an adapter comparison's base model afterwards."""
     import torch
@@ -474,7 +493,7 @@ def generate(payload: dict, output: Path, emit, cancelled, models: LoadedModels 
     clean = False
     try:
         check()
-        with torch.inference_mode():
+        with torch.inference_mode(), _sampling_tf32(device, memory.allow_tf32):
             if not full:
                 load_selection(model)
             uninitialized_checkpoint = object()
