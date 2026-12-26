@@ -127,14 +127,25 @@ class ModelConfig(_Strict):
 
 
 # --------------------------------------------------------------------------- dataset
+CaptionWeight = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class CaptionConfig(_Strict):
-    content_type: Literal["auto", "text", "anima_json", "gbc", "moss_layout"] = F(
-        "auto", help="自动识别标签内容，或选择 TXT、Anima JSON、MOSS JSON。Anima JSON 也可用于 MOSS；MOSS JSON 按所选结构用法读取布局或转换 GBC 标注。文件后缀由数据来源单独选择。",
+    content_type: Literal["auto", "text", "anima_json", "gbc", "moss_caption", "moss_layout"] = F(
+        "auto", help="自动识别标签内容，或选择 TXT、Anima JSON、MOSS Caption JSON、MOSS Layout JSON。文件后缀由数据来源单独选择。",
         ui_=ui("caption", order=-20),
     )
     structured_mode: Literal["native", "gbc_to_moss", "natural_language"] = F(
-        "native", help="原生格式直接使用标签；MOSS JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。",
+        "native", help="原生格式直接使用标签；MOSS Layout JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。",
         ui_=ui("caption", order=-10),
+    )
+    moss_caption_weights: tuple[CaptionWeight, CaptionWeight, CaptionWeight] = F(
+        (1.0, 1.0, 1.0),
+        help="MOSS Caption JSON 的长、中、短描述抽取权重。每次训练取样随机选一条，0 表示不抽取该长度。",
+        ui_=ui(
+            "caption", order=-5,
+            show_when="model.family == 'moss_image' && dataset.caption.content_type in ['moss_caption', 'auto']",
+        ),
     )
     prefix: str = F("", help="加在 caption 前的文本", ui_=ui("caption", order=0, advanced=True))
     suffix: str = F("", help="加在 caption 后的文本", ui_=ui("caption", order=10, advanced=True))
@@ -186,6 +197,13 @@ class CaptionConfig(_Strict):
         help="文本编码为 cached 时，每张图预缓存的 caption 随机变体数（仅 shuffle / tag_dropout / wildcard 生效时有意义）",
         ui_=ui("caption", order=90, advanced=True, show_when="dataset.text_encoding != 'online'"),
     )
+
+    @field_validator("moss_caption_weights")
+    @classmethod
+    def check_caption_weights(cls, weights):
+        if not any(weights) or not math.isfinite(sum(weights)):
+            raise ValueError("长、中、短描述的权重总和必须大于 0 且为有限数。")
+        return weights
 
 
 class DatasetSourceConfig(_Strict):

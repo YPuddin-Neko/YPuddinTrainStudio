@@ -287,13 +287,19 @@ def _online_text(dataset: dict[str, Any], training: dict[str, Any], model: dict[
 
 def _project_caption(caption: dict[str, Any], model: dict[str, Any], *, online_text: bool) -> None:
     _only_for(caption, model, "family", {"sdxl"}, ("weighted",))
-    if caption.get("shuffle") is False and caption.get("tag_dropout") == 0:
+    _only_for(caption, model, "family", {"moss_image"}, ("moss_caption_weights",))
+    _only_for(caption, caption, "content_type", {"auto", "moss_caption"}, ("moss_caption_weights",))
+    if caption.get("content_type") == "moss_caption":
+        _drop(caption, ("shuffle", "tag_dropout"))
+        if caption.get("wildcard") is False:
+            caption.pop("cache_variants", None)
+    elif caption.get("shuffle") is False and caption.get("tag_dropout") == 0:
         caption.pop("keep_tokens", None)
         if caption.get("wildcard") is False:
             caption.pop("cache_variants", None)
     if online_text:
         caption.pop("cache_variants", None)
-    if caption.get("content_type") in {"anima_json", "gbc", "moss_layout"}:
+    if caption.get("content_type") in {"anima_json", "gbc", "moss_layout", "moss_caption"}:
         caption.pop("keep_tokens", None)
 
 
@@ -399,7 +405,7 @@ def _project_fixed_controls(data: dict[str, Any]) -> None:
         for caption in captions:
             content_type = caption.get("content_type", "auto")
             if caption.get("structured_mode") == "native" and (
-                content_type in {"text", "anima_json"}
+                content_type in {"text", "anima_json", "moss_caption"}
                 or family != "moss_image" and content_type == "auto"
             ):
                 caption.pop("structured_mode")

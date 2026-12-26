@@ -32,7 +32,9 @@ images/
 
 标签格式设为 `auto` 时优先使用 JSON，其次使用 TXT。显式选择某种格式后只读取该格式。JSON 解析错误会显示具体原因，不能通过同名 TXT 自动回退。
 
-标签内容类型与文件后缀分别设置，选项为自动、TXT、Anima JSON、MOSS JSON。Anima JSON 沿已有分类标签规则读取，也可用于 MOSS；MOSS JSON 使用官方 Layout，若来源是 GBC 图标注，则在 MOSS-Image 下明确选择“GBC 转 MOSS Layout”。GBC 是该用途的转换输入，不单列为训练内容类型。GBC 与 Layout 保留完整源文件并以只读方式展示，坐标随实际训练图像变换；格式、模型支持和裁剪限制见 [JSON 标签](JSON_CAPTIONS.md#gbc-图和-moss-layout)。
+标签内容类型与文件后缀分别设置。可选择自动识别、TXT、Anima JSON、MOSS Caption JSON 和 MOSS Layout JSON。MOSS-Image 可以复用 Anima JSON，也可以从 [MOSS Caption JSON](JSON_CAPTIONS.md#moss-caption-json) 按比例抽取长、中、短描述。
+
+MOSS Layout JSON 读取布局。使用 GBC 图标注时，在 MOSS-Image 下选择“GBC 转 MOSS Layout”。GBC 与 Layout 保留完整源文件并以只读方式展示，坐标随实际训练图像变换。格式、模型支持和裁剪限制见 [JSON 标签](JSON_CAPTIONS.md#gbc-图和-moss-layout)。
 
 图片按 EXIF 方向校正后参与尺寸计算。导入和索引不自动把原图缩放为训练尺寸。
 

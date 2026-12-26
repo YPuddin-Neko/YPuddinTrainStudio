@@ -4060,18 +4060,32 @@ export interface components {
         CaptionConfig: {
             /**
              * Content Type
-             * @description 自动识别标签内容，或选择 TXT、Anima JSON、MOSS JSON。Anima JSON 也可用于 MOSS；MOSS JSON 按所选结构用法读取布局或转换 GBC 标注。文件后缀由数据来源单独选择。
+             * @description 自动识别标签内容，或选择 TXT、Anima JSON、MOSS Caption JSON、MOSS Layout JSON。文件后缀由数据来源单独选择。
              * @default auto
              * @enum {string}
              */
-            content_type: "auto" | "text" | "anima_json" | "gbc" | "moss_layout";
+            content_type: "auto" | "text" | "anima_json" | "gbc" | "moss_caption" | "moss_layout";
             /**
              * Structured Mode
-             * @description 原生格式直接使用标签；MOSS JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。
+             * @description 原生格式直接使用标签；MOSS Layout JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。
              * @default native
              * @enum {string}
              */
             structured_mode: "native" | "gbc_to_moss" | "natural_language";
+            /**
+             * Moss Caption Weights
+             * @description MOSS Caption JSON 的长、中、短描述抽取权重。每次训练取样随机选一条，0 表示不抽取该长度。
+             * @default [
+             *       1,
+             *       1,
+             *       1
+             *     ]
+             */
+            moss_caption_weights: [
+                number,
+                number,
+                number
+            ];
             /**
              * Prefix
              * @description 加在 caption 前的文本
@@ -4178,7 +4192,7 @@ export interface components {
              * Format
              * @enum {string}
              */
-            format: "full" | "nested" | "simple" | "flat" | "legacy_override" | "gbc" | "moss_layout" | "unknown";
+            format: "full" | "nested" | "simple" | "flat" | "legacy_override" | "gbc" | "moss_caption" | "moss_layout" | "unknown";
             /** Document */
             document: {
                 [key: string]: unknown;
@@ -5553,7 +5567,7 @@ export interface components {
             /** Caption Formats */
             caption_formats?: ("txt" | "json")[];
             /** Caption Content Types */
-            caption_content_types?: ("text" | "anima_json" | "gbc" | "moss_layout")[];
+            caption_content_types?: ("text" | "anima_json" | "gbc" | "moss_caption" | "moss_layout")[];
             /** Native Caption Types */
             native_caption_types?: ("gbc" | "moss_layout")[];
             /** Text Modes */

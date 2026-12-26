@@ -80,7 +80,7 @@ DiT 推荐下载使用 Comfy-Org 的 `moss_image_base_bf16.safetensors` 单文�
 
 使用 MOSS-Image 发布的 Qwen3.5-9B 文本编码器；Krea 2 / FLUX.3 的 Qwen3-VL 不能替代。配套小解码器 VAE 与现有 FLUX 系列 AE 权重不同，需独立准备。文本编码器固定 BF16，VAE 固定 FP32。DiT 支持未量化 BF16 / FP32，训练时文本编码器与 VAE 保持冻结。
 
-已有 Anima 的训练器 JSON 标签和 Danbooru TXT 标签可直接复用；最终文本由 MOSS-Image 的配套编码器处理，不自动转换成官方 JSON Layout，见 [JSON 标签](JSON_CAPTIONS.md#moss-image-标签复用)。
+MOSS-Image 支持 [MOSS Caption JSON](JSON_CAPTIONS.md#moss-caption-json) 按比例抽取长、中、短描述，也支持 [MOSS Layout JSON](JSON_CAPTIONS.md#gbc-图和-moss-layout) 布局标注。已有 Anima JSON 和 Danbooru TXT 可直接复用，最终文本由配套编码器处理。
 
 运行环境需要 PyTorch 2.9 或更新版本，以及 Diffusers 0.40 或更新版本。MOSS 与 FLUX.3 共用的标准环境固定安装 Transformers 5.8.1。手工环境的模型能力检查以 5.8.1 为最低版本。标准训练的适配器和完整 DiT 全量微调均可使用单卡、DDP 或 FSDP。文本编码器和 VAE 保持冻结。适配器可用 LoRA、LoKr、LoHa、OrthoLoRA、T-LoRA 和 LyCORIS Full。T-LoRA 可按全局算法或逐层规则设置。适配器 FSDP 限 LoRA 或 LoKr。注意力提供 SDPA 和 FlashAttention 2。适配器可使用 FP8 底模存储。梯度检查点、块换出、VAE 分块和编译按所选训练方式适用，源文件仍需符合上述 BF16 / FP32 格式要求。设备和组合限制见[多卡训练](MULTI_GPU.md)与[精度与显存](TRAINING.md#精度与显存)，FA2 的批次条件见[注意力后端](ATTENTION.md#flux3-与-moss-image)，训练时间步与预览设置见[MOSS-Image 时间步](TRAINING.md#moss-image-时间步)。
 

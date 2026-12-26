@@ -16642,10 +16642,11 @@
               "text",
               "anima_json",
               "gbc",
+              "moss_caption",
               "moss_layout"
             ],
             "title": "Content Type",
-            "description": "自动识别标签内容，或选择 TXT、Anima JSON、MOSS JSON。Anima JSON 也可用于 MOSS；MOSS JSON 按所选结构用法读取布局或转换 GBC 标注。文件后缀由数据来源单独选择。",
+            "description": "自动识别标签内容，或选择 TXT、Anima JSON、MOSS Caption JSON、MOSS Layout JSON。文件后缀由数据来源单独选择。",
             "default": "auto",
             "x-ui": {
               "group": "caption",
@@ -16660,11 +16661,42 @@
               "natural_language"
             ],
             "title": "Structured Mode",
-            "description": "原生格式直接使用标签；MOSS JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。",
+            "description": "原生格式直接使用标签；MOSS Layout JSON 可选择把 GBC 标注转为 MOSS Layout，仅用于 MOSS-Image。",
             "default": "native",
             "x-ui": {
               "group": "caption",
               "order": -10
+            }
+          },
+          "moss_caption_weights": {
+            "prefixItems": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "number",
+                "minimum": 0.0
+              }
+            ],
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Moss Caption Weights",
+            "description": "MOSS Caption JSON 的长、中、短描述抽取权重。每次训练取样随机选一条，0 表示不抽取该长度。",
+            "default": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "x-ui": {
+              "group": "caption",
+              "order": -5,
+              "show_when": "model.family == 'moss_image' && dataset.caption.content_type in ['moss_caption', 'auto']"
             }
           },
           "prefix": {
@@ -16937,6 +16969,7 @@
               "flat",
               "legacy_override",
               "gbc",
+              "moss_caption",
               "moss_layout",
               "unknown"
             ],
@@ -20525,6 +20558,7 @@
                 "text",
                 "anima_json",
                 "gbc",
+                "moss_caption",
                 "moss_layout"
               ]
             },

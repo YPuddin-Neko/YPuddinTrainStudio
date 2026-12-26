@@ -1,6 +1,6 @@
 # JSON 标签格式
 
-标签文件与图片同名，例如 `portrait.png` 对应 `portrait.json`。Anima JSON 是已有分类标签格式：训练时解析标签字段并组成文本，JSON 键名和其他元数据不直接作为提示词。MOSS JSON 则是下文的官方 Layout 布局格式，两者分别读取。
+标签文件与图片同名，例如 `portrait.png` 对应 `portrait.json`。Anima JSON 是已有分类标签格式：训练时解析标签字段并组成文本，JSON 键名和其他元数据不直接作为提示词。MOSS-Image 还支持 [MOSS Caption JSON](#moss-caption-json) 的三种描述长度和 [MOSS Layout JSON](#gbc-图和-moss-layout) 的布局标注。
 
 ## 基本格式
 
@@ -85,11 +85,33 @@ JSON 标签先按所选打乱、丢弃、触发词等设置拼成文本，`nl` �
 
 MOSS 官方的 JSON Layout 是包含 `summary`、`items` 和位置框的布局提示词。已有分类标签不会自动转换成 Layout；可从外部导入原始 MOSS Layout，也可生成或导入 GBC 图后按下节转换。
 
+## MOSS Caption JSON
+
+按 [MOSS-Image 官方图片标注说明](https://github.com/OpenMOSS/MOSS-Image/blob/main/USERGUIDE_ZH.md#图片标注) 准备与图片同名的 JSON 文件，例如 `portrait.json`。
+
+```json
+{
+  "caption": {
+    "long": "A woman in a blue coat stands under a red umbrella. The sign behind her reads OPEN.",
+    "medium": "A woman shelters under a red umbrella by an OPEN sign.",
+    "short": "A woman holds an umbrella."
+  },
+  "watermark": [],
+  "borders": ["none"]
+}
+```
+
+在 MOSS-Image 的「训练参数 → 标签处理」中，文件后缀选自动或 JSON，标签内容类型选「MOSS Caption JSON」或「自动识别」。三条描述都必须是非空字符串。标签编辑页可查看完整原文，训练只从描述中选一条，保留原有标点和换行。`watermark`、`borders` 等元数据不进入提示词。
+
+「描述抽取比例」按长、中、短依次设置，配置键为 `dataset.caption.moss_caption_weights`。默认 `[1, 1, 1]` 等概率抽取。填 `[6, 3, 1]` 分别对应 60%、30%、10% 的概率。允许非负小数，填 0 跳过对应长度，至少一项须大于 0。
+
+每次训练取样都按比例抽取，重复图片也会重新抽取。文本缓存会为启用的每种长度准备文本，若开启通配符，随机变体数按每种长度计算。触发词、前后缀和整条标签丢弃仍生效。验证时固定取权重最高的描述，平局优先较长的描述。精确续训请保持原比例设置。
+
 ## GBC 图和 MOSS Layout
 
-`caption_ext` 选择标签文件后缀，可使用 `auto`、`.txt`、`.json` 或已有自定义后缀。结构标签的最终扩展名须为 `.json`，例如 `.gbc.json`；自动模式不会猜测复合后缀。`dataset.caption.content_type` 的正常选项为 `auto` 自动识别、`text` TXT、`anima_json` Anima JSON、`moss_layout` MOSS JSON。数据来源的 `caption` 设置可覆盖全局设置。
+`caption_ext` 选择标签文件后缀，可使用 `auto`、`.txt`、`.json` 或已有自定义后缀。结构标签的最终扩展名须为 `.json`，例如 `.gbc.json`；自动模式不会猜测复合后缀。`dataset.caption.content_type` 的正常选项为 `auto` 自动识别、`text` TXT、`anima_json` Anima JSON、`moss_caption` MOSS Caption JSON、`moss_layout` MOSS Layout JSON。数据来源的 `caption` 设置可覆盖全局设置。
 
-MOSS JSON 与结构用法共同决定输入：`moss_layout+native` 读取原始 MOSS Layout；`moss_layout+gbc_to_moss` 读取 GBC 图并转换成 MOSS Layout，不能把已有 Layout 再作为 GBC 输入。GBC 不单列为新的训练内容类型。旧 `gbc` 配置值仍可加载、保存，并在 MOSS 下沿原 `gbc_to_moss` 路径执行和恢复，不自动改写为 `moss_layout`；原生 GBC 仍拒绝。旧 `text` 的 TXT 与分类 JSON 读取兼容语义保持不变。
+MOSS Layout JSON 与结构用法共同决定输入。`moss_layout+native` 读取原始 MOSS Layout；`moss_layout+gbc_to_moss` 读取 GBC 图并转换成 MOSS Layout，不能把已有 Layout 再作为 GBC 输入。GBC 不单列为新的训练内容类型。旧 `gbc` 配置值仍可加载、保存，并在 MOSS 下沿原 `gbc_to_moss` 路径执行和恢复，不自动改写为 `moss_layout`；原生 GBC 仍拒绝。旧 `text` 的 TXT 与分类 JSON 读取兼容语义保持不变。
 
 `dataset.caption.structured_mode` 决定结构内容如何进入模型：
 
@@ -98,7 +120,7 @@ MOSS JSON 与结构用法共同决定输入：`moss_layout+native` 读取原始 
 | GBC | 当前模型没有原生 GBC 图入口 | 仅 MOSS-Image：按 KohakuGBC 规则转换后编译为官方 Layout |
 | MOSS Layout | 仅 MOSS-Image：接收编译后的区域提示词 | 已是 Layout，请使用原生格式 |
 
-自动识别默认使用 `native`，不会自动转换 GBC。用户需主动选择 `gbc_to_moss`，内容类型为 `moss_layout` 或 `auto`，模型为 MOSS-Image；其他底模不开放该转换。旧 `natural_language` 值可打开、保存纠正，执行时会明确拒绝，不静默改成另一训练用途。已有分类 JSON 的 `nl` 字段继续使用，与这个停用的配置值无关。模型能力接口的 `caption_content_types` 提供正常内容选项，MOSS 不再单列 `gbc`；`native_caption_types` 表示原生支持，文件能力仍由 `caption_formats` 表示。
+自动识别默认使用 `native`，不会自动转换 GBC。用户需主动选择 `gbc_to_moss`，内容类型为 `moss_layout` 或 `auto`，模型为 MOSS-Image；其他底模不开放该转换。旧 `natural_language` 值可打开、保存纠正，执行时会明确拒绝，不静默改成另一训练用途。已有分类 JSON 的 `nl` 字段继续使用，与这个停用的配置值无关。模型能力接口的 `caption_content_types` 提供正常内容选项，MOSS 不再单列 `gbc`；`native_caption_types` 表示原生布局支持，文件能力仍由 `caption_formats` 表示。
 
 `auto` 下的结构用法只作用于实际结构标签：普通 TXT、Anima 分类 JSON 和缺少侧标注时的类别提示词仍沿已有文本路径；GBC 才执行转换，已是 MOSS Layout 的来源须使用 `native`。来源可单独覆盖用法。
 

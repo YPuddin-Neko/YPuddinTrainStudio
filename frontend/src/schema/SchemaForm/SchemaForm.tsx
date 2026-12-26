@@ -1109,9 +1109,10 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
       if ((caption?.structured_mode ?? 'native') === 'native' && !['gbc', 'moss_layout'].includes(type) && !errorItem) return null;
     }
     const caption = value.dataset?.caption;
+    if (!errorItem && caption?.content_type === 'moss_caption' && ['dataset.caption.shuffle', 'dataset.caption.keep_tokens', 'dataset.caption.tag_dropout'].includes(fullPathKey)) return null;
     if (!errorItem && fullPathKey === 'dataset.caption.keep_tokens' && ['anima_json', 'gbc', 'moss_layout'].includes(caption?.content_type)) return null;
     if (!errorItem && fullPathKey === 'dataset.caption.cache_variants'
-        && (effectiveTextEncoding(family, value) === 'online' || !(caption?.shuffle || caption?.tag_dropout > 0 || caption?.wildcard))) return null;
+        && (effectiveTextEncoding(family, value) === 'online' || !(caption?.wildcard || caption?.content_type !== 'moss_caption' && (caption?.shuffle || caption?.tag_dropout > 0)))) return null;
     if (shiftReference && !errorItem && !correctedShift) return null;
     const bankParameter = textSlider && parentPath[0] === 'sampling' && ['sampler', 'scheduler', 'noise', 'cfg', 'shift', 'er_sde_order', 'er_sde_s_noise'].includes(key);
     if (ui.show_when && !shiftReference && fullPathKey !== 'dataset.caption.structured_mode' && !sharedTLoRASetting && !sharedLoKrSetting && !incompatiblePredictionLoss && !incompatibleFamilyLoss && !incompatibleInfoNoise && !errorItem) {
@@ -1294,6 +1295,20 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
           errors={errors}
         />
       );
+    } else if (fullPathKey === 'dataset.caption.moss_caption_weights') {
+      const names = english ? ['Long', 'Medium', 'Short'] : ['长', '中', '短'];
+      control = <div className="config-caption-weights" role="group" aria-label={fieldLabel}>
+        {names.map((name, index) => <label key={name}>
+          <span>{name}</span>
+          <DecimalNumberInput id={index ? undefined : fieldId} aria-label={`${fieldLabel} · ${name}`}
+            aria-describedby={`${fieldId}-hint`} aria-invalid={!!errorItem} min={0} step="any" value={fieldValue[index] ?? ''}
+            onChange={event => {
+              const next = [...fieldValue];
+              next[index] = event.target.value === '' ? '' : Number(event.target.value);
+              onChange(setNestedValue(value, path, next));
+            }}/>
+        </label>)}
+      </div>;
     } else if (PAIR_NAMES[fullPathKey]) {
       const pair = PAIR_NAMES[fullPathKey];
       control = <PairInput value={fieldValue} label={fieldLabel} step={pair.step} names={[pair.names[0][english ? 1 : 0], pair.names[1][english ? 1 : 0]]}
@@ -1417,7 +1432,7 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
           return { value: task, label: tasks.includes(task) ? label : `${label} (${english ? 'not supported by this model' : '当前模型不支持'})`, displayLabel: label, disabled: !tasks.includes(task) };
         })]}/>;
     } else if (fullPathKey === 'dataset.caption.content_type') {
-      const types = (schemaOptions ?? ['auto', 'text', 'anima_json', 'moss_layout']).filter(option => option !== 'gbc');
+      const types = (schemaOptions ?? ['auto', 'text', 'anima_json', 'moss_caption', 'moss_layout']).filter(option => option !== 'gbc');
       const selectedType = fieldValue ?? 'auto';
       control = <StudioSelect aria-label={fieldLabel} value={types.includes(selectedType) ? selectedType : ''}
         onValueChange={next => onChange(setNestedValue(value, path, next))}

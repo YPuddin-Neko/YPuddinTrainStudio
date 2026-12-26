@@ -3,7 +3,7 @@ import type { components } from '../api/generated';
 export type CaptionFieldValue = string | string[];
 export interface CaptionField { path: string[]; role: components['schemas']['CaptionField']['role']; value: CaptionFieldValue; present: boolean }
 export interface CaptionStructure {
-  format: 'full' | 'nested' | 'simple' | 'flat' | 'legacy_override' | 'unknown' | 'gbc' | 'moss_layout';
+  format: 'full' | 'nested' | 'simple' | 'flat' | 'legacy_override' | 'unknown' | 'gbc' | 'moss_caption' | 'moss_layout';
   document: Record<string, unknown>; fields: CaptionField[]; revision: string;
   editable: boolean; legacy_override: boolean; reason?: string | null;
 }
@@ -15,7 +15,7 @@ export function getCaptionStructure(image: object | undefined): CaptionStructure
   return (image as { caption_structure?: CaptionStructure | null } | undefined)?.caption_structure ?? null;
 }
 export function isSceneCaption(structure: CaptionStructure | null): boolean {
-  return structure?.format === 'gbc' || structure?.format === 'moss_layout';
+  return structure?.format === 'gbc' || structure?.format === 'moss_layout' || structure?.format === 'moss_caption';
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,6 +50,7 @@ export function gbcRegions(structure: CaptionStructure | null): GbcRegion[] {
 
 export function captionStructureLabel(structure: CaptionStructure | null, english = false): string {
   if (structure?.format === 'gbc') return 'GBC JSON';
+  if (structure?.format === 'moss_caption') return 'MOSS Caption JSON';
   if (structure?.format === 'moss_layout') return 'MOSS Layout JSON';
   if (!structure || structure.format === 'unknown') return english ? 'JSON captions' : 'JSON 标签';
   return 'Anima JSON';

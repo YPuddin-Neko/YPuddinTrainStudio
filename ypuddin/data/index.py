@@ -481,7 +481,8 @@ def dataset_fingerprint_variants(
         result = dict(values)
         caption = result.get("caption")
         if isinstance(caption, dict):
-            defaults = {"content_type": "auto", "structured_mode": "native"}
+            defaults = {"content_type": "auto", "structured_mode": "native",
+                        "moss_caption_weights": [1.0, 1.0, 1.0]}
             if include_weighted:
                 defaults["weighted"] = False
             result["caption"] = {key: value for key, value in caption.items()

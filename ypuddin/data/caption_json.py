@@ -41,6 +41,18 @@ class StructuredCaption:
         return render(tokens, self.nl, separator)
 
 
+@dataclass(frozen=True, kw_only=True)
+class MossCaption(StructuredCaption):
+    """Use the long description for inspection and retain all lengths for training."""
+
+    medium: str
+    short: str
+
+    @property
+    def descriptions(self) -> tuple[str, str, str]:
+        return self.nl, self.medium, self.short
+
+
 def unique(values) -> tuple[str, ...]:
     result = []
     seen = set()
@@ -156,8 +168,17 @@ def parse_caption(data: Any, *, filename: str = "caption.json") -> StructuredCap
     try:
         if not isinstance(data, dict):
             raise ValueError("caption root must be an object")
-        if detect_spatial_format(data) is not None:
+        fmt = _format(data)
+        if fmt in {"moss_layout", "gbc"}:
             return parse_spatial_caption(data, filename=filename)
+        if fmt == "moss_caption":
+            def description(key: str) -> str:
+                text = _text(data["caption"].get(key), f"caption.{key}")
+                if not text:
+                    raise ValueError(f"caption.{key} must be a non-empty string")
+                return text
+
+            return MossCaption(nl=description("long"), medium=description("medium"), short=description("short"))
         return _parse(data)
     except ValueError as error:
         raise JSONCaptionError(f"Invalid JSON caption {filename}: {error}") from error
@@ -192,6 +213,9 @@ class CaptionConflictError(ValueError):
 def _format(data: dict) -> str:
     if spatial := detect_spatial_format(data):
         return spatial
+    caption = data.get("caption")
+    if isinstance(caption, dict) and any(key in caption for key in ("long", "medium", "short")):
+        return "moss_caption"
     full = any(key in data for key in ("fixed", "ai_output", "from_path"))
     if data.get(EDIT_MARKER) == 1 or (full and isinstance(data.get("tags"), list)):
         return "legacy_override"
@@ -209,6 +233,8 @@ def _format(data: dict) -> str:
 def _read_only_reason(fmt: str) -> str | None:
     if fmt == "gbc":
         return "GBC captions are read only in the tag editor"
+    if fmt == "moss_caption":
+        return "MOSS Caption JSON is read only in the tag editor"
     if fmt == "moss_layout":
         return "MOSS layout captions are read only in the tag editor"
     if fmt == "unknown":
@@ -429,7 +455,7 @@ def document_categories(data: dict, *, filename: str = "caption.json") -> dict[s
     fmt = _format(data)
     parsed = parse_caption(data, filename=filename)
     result: dict[str, Any] = {key: [] for key in (*_FIXED, *_VARIABLE)}
-    if isinstance(parsed, SpatialCaption):
+    if isinstance(parsed, (SpatialCaption, MossCaption)):
         return {**result, "nl": parsed.text(), "trigger": ""}
     if fmt == "legacy_override":
         result["tags"] = list(parsed.tags)
@@ -479,8 +505,7 @@ def _set_trigger(data: dict, trigger: str) -> None:
 def with_trigger(content: str, trigger: str, *, filename: str = "caption.json") -> str:
     """A JSON caption document with ``meta.trigger`` set; everything else unchanged."""
     data = json.loads(content)
-    if detect_spatial_format(data) is not None:
-        parse_caption(data, filename=filename)
+    if isinstance(parse_caption(data, filename=filename), (MossCaption, SpatialCaption)):
         raise ValueError(_read_only_reason(_format(data)))
     _set_trigger(data, trigger.strip())
     parse_caption(data, filename=filename)

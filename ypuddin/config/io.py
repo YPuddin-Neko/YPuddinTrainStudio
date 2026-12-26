@@ -299,7 +299,8 @@ def _fingerprint(
     # A caption override uses the same schema as the task-wide caption settings.
     def legacy_caption(value):
         if isinstance(value, Mapping):
-            defaults = {"weighted": False, "content_type": "auto", "structured_mode": "native"}
+            defaults = {"weighted": False, "content_type": "auto", "structured_mode": "native",
+                        "moss_caption_weights": [1.0, 1.0, 1.0]}
             return {key: item for key, item in value.items() if key not in defaults or item != defaults[key]}
         return value
 

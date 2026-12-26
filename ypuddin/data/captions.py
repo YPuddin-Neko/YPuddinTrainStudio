@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ypuddin.config import CaptionConfig
 
-from .caption_json import StructuredCaption, edited_content, load_caption, render, unique
+from .caption_json import MossCaption, StructuredCaption, edited_content, load_caption, render, unique
 from .spatial_captions import SpatialCaption, render_spatial_caption
 
 _WILDCARD = re.compile(r"\{([^{}]*)\}")
@@ -183,7 +183,7 @@ def _caption_config_error(cfg: CaptionConfig, family: str | None) -> tuple[str, 
         if family is not None and family != "moss_image":
             return "structured_mode", "GBC 转 MOSS Layout 仅用于 MOSS-Image。"
         if cfg.content_type not in {"auto", "moss_layout", "gbc"}:
-            return "structured_mode", "GBC 转 MOSS Layout 需选择 MOSS JSON 或自动识别；其他标签请选择原生格式。"
+            return "structured_mode", "GBC 转 MOSS Layout 需选择 MOSS Layout JSON 或自动识别。其他标签请选择原生格式。"
     if cfg.content_type == "gbc" and cfg.structured_mode == "native":
         return "structured_mode", "当前模型没有原生 GBC 图入口；MOSS-Image 可选择 GBC 转 MOSS Layout。"
     if family is not None and cfg.content_type != "auto":
@@ -219,7 +219,14 @@ def validate_caption_content(raw, cfg: CaptionConfig, family: str | None = None)
     error = _caption_config_error(cfg, family)
     if error is not None:
         raise ValueError(error[1])
-    kind = raw.format if isinstance(raw, SpatialCaption) else "anima_json" if isinstance(raw, StructuredCaption) else "text"
+    if isinstance(raw, MossCaption):
+        kind = "moss_caption"
+        if family is not None and family != "moss_image":
+            raise ValueError("MOSS Caption JSON 仅用于 MOSS-Image。")
+        if cfg.structured_mode != "native":
+            raise ValueError("MOSS Caption JSON 请选择原生格式。")
+    else:
+        kind = raw.format if isinstance(raw, SpatialCaption) else "anima_json" if isinstance(raw, StructuredCaption) else "text"
     expected = "gbc" if cfg.content_type == "moss_layout" and cfg.structured_mode == "gbc_to_moss" else cfg.content_type
     matches = expected in ("auto", kind) or expected == "text" and kind == "anima_json"
     if not matches:
@@ -265,6 +272,9 @@ def transform_caption(raw: str | StructuredCaption | SpatialCaption, cfg: Captio
         return transform_spatial_caption(raw, cfg, rng)
     if cfg.caption_dropout > 0 and rng.random() < cfg.caption_dropout:
         return None
+    if isinstance(raw, MossCaption):
+        text = rng.choices(raw.descriptions, weights=cfg.moss_caption_weights)[0]
+        return _transform_structured(StructuredCaption(nl=text), cfg, rng)
     if isinstance(raw, StructuredCaption):
         return _transform_structured(raw, cfg, rng)
     text = raw
@@ -320,7 +330,23 @@ def deterministic_config(cfg: CaptionConfig) -> CaptionConfig:
 
 def transform_caption_deterministic(raw: str | StructuredCaption, cfg: CaptionConfig) -> str:
     """Validation / cache-friendly variant: no shuffle, no dropout; wildcards resolve to a fixed choice."""
+    if isinstance(raw, MossCaption):
+        validate_caption_content(raw, cfg)
+        # Validation uses the most likely description, preferring longer ones on ties.
+        weights = cfg.moss_caption_weights
+        text = raw.descriptions[weights.index(max(weights))]
+        return _transform_structured(StructuredCaption(nl=text), deterministic_config(cfg), random.Random(0))
     return transform_caption(raw, deterministic_config(cfg), random.Random(0)) or ""
+
+
+def moss_caption_groups(raw: MossCaption, cfg: CaptionConfig, n: int, seed: int) -> list[list[str]]:
+    """Keep lengths separate even when two texts coincide or wildcard counts differ."""
+    validate_caption_content(raw, cfg)
+    prose = deterministic_config(cfg).model_copy(update={"content_type": "auto"})
+    return [
+        caption_variants_for_cache(StructuredCaption(nl=text), prose, n, seed) if weight else []
+        for text, weight in zip(raw.descriptions, cfg.moss_caption_weights, strict=True)
+    ]
 
 
 def caption_variants_for_cache(
@@ -332,6 +358,8 @@ def caption_variants_for_cache(
     is always cached separately), so the configured dropout probability is honoured exactly instead
     of depending on how many of the ``n`` draws happened to be dropped.
     """
+    if isinstance(raw, MossCaption):
+        return sorted({text for group in moss_caption_groups(raw, cfg, n, seed) for text in group})
     if not is_stochastic(cfg):
         return [transform_caption_deterministic(raw, cfg)]
     rng = random.Random(seed)

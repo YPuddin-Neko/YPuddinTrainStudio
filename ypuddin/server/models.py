@@ -673,7 +673,7 @@ class FamilyInfo(_Out):
     adapter_prefix: str
     capabilities: list[str]
     caption_formats: list[Literal["txt", "json"]] = Field(default_factory=lambda: ["txt", "json"])
-    caption_content_types: list[Literal["text", "anima_json", "gbc", "moss_layout"]] = Field(
+    caption_content_types: list[Literal["text", "anima_json", "gbc", "moss_caption", "moss_layout"]] = Field(
         default_factory=lambda: ["text", "anima_json"]
     )
     native_caption_types: list[Literal["gbc", "moss_layout"]] = Field(default_factory=list)
@@ -948,7 +948,7 @@ class CaptionField(_Out):
 
 
 class CaptionStructure(_Out):
-    format: Literal["full", "nested", "simple", "flat", "legacy_override", "gbc", "moss_layout", "unknown"]
+    format: Literal["full", "nested", "simple", "flat", "legacy_override", "gbc", "moss_caption", "moss_layout", "unknown"]
     document: dict[str, Any]
     fields: list[CaptionField]
     revision: str

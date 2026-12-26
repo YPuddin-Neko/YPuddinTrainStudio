@@ -21,12 +21,13 @@ from ypuddin.models import LatentSpec
 from .buckets import BUCKET_POLICY, Bucket, BucketManager, crop_offset, fit_crop, fit_pad
 from .cache import CacheKey, LatentCache, build_latent_cache, cache_names
 from .caption_formats import effective_caption_extension, family_caption_formats, require_caption_format
-from .caption_json import StructuredCaption
+from .caption_json import MossCaption, StructuredCaption
 from .captions import (
     caption_execution_issues,
     caption_variants_for_cache,
     deterministic_config,
     is_stochastic,
+    moss_caption_groups,
     read_training_caption,
     transform_caption,
     transform_caption_deterministic,
@@ -318,6 +319,7 @@ class TrainDataset(Dataset):
         self.epoch = 0
         # per-item caption variants when text encodings are pre-cached (None = transform online)
         self.caption_variants: list[list[str]] | None = None
+        self._moss_caption_groups: dict[int, list[list[str]]] = {}
         self._spatial_caption_variants: dict[int, dict[bool, list[str]]] = {}
 
     def set_epoch(self, epoch: int) -> None:
@@ -338,6 +340,7 @@ class TrainDataset(Dataset):
         seed, the item index and its raw caption, so a resumed run sees exactly the same captions.
         """
         variants: list[list[str]] = []
+        self._moss_caption_groups = {}
         self._spatial_caption_variants = {}
         for index, item in enumerate(self.items):
             raw = self.raw_caption(item)
@@ -355,6 +358,12 @@ class TrainDataset(Dataset):
                 variants.append(sorted({text for captions in by_flip.values() for text in captions}))
             elif self.deterministic:
                 variants.append([transform_caption_deterministic(raw, item.caption_cfg)])
+            elif isinstance(raw, MossCaption):
+                groups = moss_caption_groups(
+                    raw, item.caption_cfg, item.caption_cfg.cache_variants, self.seed * 1_000_003 + index,
+                )
+                self._moss_caption_groups[index] = groups
+                variants.append(sorted({text for group in groups for text in group}))
             else:
                 variants.append(
                     caption_variants_for_cache(
@@ -381,6 +390,9 @@ class TrainDataset(Dataset):
                 and rng.random() < item.caption_cfg.caption_dropout
             ):
                 return None
+            if index in self._moss_caption_groups:
+                group = rng.choices(self._moss_caption_groups[index], weights=item.caption_cfg.moss_caption_weights)[0]
+                return rng.choice(group) if len(group) > 1 else group[0]
             if index in self._spatial_caption_variants:
                 return rng.choice(self._spatial_caption_variants[index][flip])
             return rng.choice(self.caption_variants[index])
@@ -677,7 +689,7 @@ def prepare_data_layout(
                             f"{prefix}.{record.source_index}.caption_ext", str(error)
                         ) from error
                 if (
-                    not record.caption_path and cap_cfg.content_type == "anima_json"
+                    not record.caption_path and cap_cfg.content_type in {"anima_json", "moss_caption"}
                     or record.caption_path not in spatial_captions and cap_cfg.content_type in {"gbc", "moss_layout"}
                 ):
                     raise DataConfigError(

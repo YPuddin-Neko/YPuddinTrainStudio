@@ -26,7 +26,7 @@ export function captionOptionReason(path: string, option: string, { family, conf
     if (family?.name !== 'moss_image' || !family.caption_content_types?.includes('moss_layout') || !family.native_caption_types?.includes('moss_layout')) {
       return english ? 'GBC to MOSS Layout is available only for MOSS.' : 'GBC 转 MOSS Layout 仅适用于 MOSS。';
     }
-    if (!['auto', 'moss_layout', 'gbc'].includes(type)) return english ? 'Choose MOSS JSON or Auto-detect for this conversion.' : '此转换用于 MOSS JSON 或自动识别。';
+    if (!['auto', 'moss_layout', 'gbc'].includes(type)) return english ? 'Choose MOSS Layout JSON or Auto-detect for this conversion.' : '此转换用于 MOSS Layout JSON 或自动识别。';
   }
   if (!['auto', 'gbc'].includes(type) && Array.isArray(family?.caption_content_types) && !family.caption_content_types.includes(type)) {
     return english ? 'This model does not accept this caption content type.' : '当前模型不支持此标签内容类型。';
@@ -35,7 +35,7 @@ export function captionOptionReason(path: string, option: string, { family, conf
     && Array.isArray(family?.native_caption_types) && !family.native_caption_types.includes(type)) {
     return type === 'gbc'
       ? english ? 'Native GBC graph training is not available.' : 'GBC 原生图训练尚未接入。'
-      : english ? 'This model does not support MOSS JSON.' : '当前模型不支持 MOSS JSON。';
+      : english ? 'This model does not support MOSS Layout JSON.' : '当前模型不支持 MOSS Layout JSON。';
   }
   return undefined;
 }
