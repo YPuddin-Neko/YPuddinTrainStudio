@@ -14,6 +14,8 @@
 .image-editor.is-inline .image-editor-gallery { grid-column:1; grid-row:1; min-width:0; min-height:0; display:flex; flex-direction:column; gap:8px; padding:8px; border-right:1px solid var(--studio-line); overflow:hidden; }
 .image-editor.is-inline .image-editor-canvas-area { --image-editor-info-height:28px; display:flex; flex-direction:column; grid-column:2; grid-row:1; position:relative; min-width:0; min-height:0; overflow:hidden; }
 .image-editor.is-inline .image-editor-viewport { min-height:160px; padding:8px; overflow:clip; background:var(--studio-muted); }
+.image-editor.is-inline .image-editor-canvas-area[aria-busy=true] { cursor:not-allowed; }
+.image-editor.is-inline .image-editor-toolbox[aria-disabled=true] .image-editor-tool-group { opacity:.6; }
 .image-editor-preview { position:absolute; inset:0; width:100%; height:calc(100% - var(--image-editor-info-height)); box-sizing:border-box; padding:12px; object-fit:contain; background:var(--studio-muted); pointer-events:none; }
 .image-editor.is-inline .image-editor-stage { position:absolute; left:50%; top:50%; margin:0; transform:translate(-50%,-50%); translate:var(--paint-stage-offset,0px 0px); }
 .image-editor.is-inline .image-editor-toolbox { display:flex; flex-direction:column; gap:14px; grid-column:3; grid-row:1; min-width:0; min-height:0; overflow:auto; border-left:1px solid var(--studio-line); padding:12px; }
