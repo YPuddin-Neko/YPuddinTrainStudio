@@ -12477,7 +12477,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Oriented source RGBA pixels",
+            "description": "Oriented source image as an RGB or RGBA PNG",
             "content": {
               "image/png": {}
             }

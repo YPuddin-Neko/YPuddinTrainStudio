@@ -8,6 +8,7 @@ type Pixels = Uint8ClampedArray | Uint8Array;
 // Bound canvas readback and ImageData allocation independently of the edited size.
 const BLOCK_PIXELS = 16 * 1024 * 1024;
 const rowsPerBlock = (width: number, height: number) => Math.min(height, Math.max(1, Math.floor(BLOCK_PIXELS / width)));
+const READ_BLOCK_PIXELS = 2 * 1024 * 1024;
 
 export function readEditorPng(endpoint: string, size: Size, signal: AbortSignal, layer: 'image'): Promise<Uint8ClampedArray>;
 export function readEditorPng(endpoint: string, size: Size, signal: AbortSignal, layer: 'mask'): Promise<Uint8Array>;
@@ -29,7 +30,11 @@ export async function readEditorPng(endpoint: string, { width, height }: Size, s
     if (image.naturalWidth !== width || image.naturalHeight !== height) throw new Error('Image changed during loading; reload the editor');
 
     const canvas = document.createElement('canvas');
-    const blockHeight = rowsPerBlock(width, height);
+    const blockHeight = Math.min(height, Math.max(1, Math.floor(READ_BLOCK_PIXELS / width)));
+    if (blockHeight < height) {
+      await image.decode?.();
+      signal.throwIfAborted();
+    }
     canvas.width = width;
     canvas.height = blockHeight;
     try {
@@ -44,6 +49,11 @@ export async function readEditorPng(endpoint: string, { width, height }: Size, s
 
       const pixels = layer === 'image' ? new Uint8ClampedArray(width * height * 4) : new Uint8Array(width * height);
       for (let top = 0; top < height; top += blockHeight) {
+        if (top > 0) {
+          // Let gallery actions run between synchronous canvas reads.
+          await new Promise<void>(resolve => window.setTimeout(resolve, 0));
+          signal.throwIfAborted();
+        }
         const rows = Math.min(blockHeight, height - top);
         const rgba = read(top, rows);
         if (layer === 'image') pixels.set(rgba, top * width * 4);

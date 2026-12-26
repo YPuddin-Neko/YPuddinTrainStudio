@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import shutil
+import struct
+import zlib
 from pathlib import Path
 from typing import BinaryIO, Literal
 
@@ -78,7 +81,7 @@ def _revision(image: Path, mask: Path) -> str:
     return hashlib.sha256(_dump([_digest(p) if p.is_file() else None for p in paths]).encode()).hexdigest()
 
 
-def _original(image: Path) -> tuple[Image.Image, str, dict]:
+def _original(image: Path | BinaryIO) -> tuple[Image.Image, str, dict]:
     try:
         with Image.open(image) as source:
             _check_size(source.size)
@@ -90,6 +93,80 @@ def _original(image: Path) -> tuple[Image.Image, str, dict]:
             return oriented.convert("RGBA"), source.format or "", dict(oriented.info)
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ApiError("cannot decode source image", code="paint.image") from exc
+
+
+def _reusable_png(data: bytes) -> bool:
+    """Keep only complete PNGs whose compressed pixels need no conversion."""
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    position = 8
+    expected = 0
+    decoded = 0
+    decoder = zlib.decompressobj()
+    saw_data = False
+    view = memoryview(data)
+    try:
+        while position + 12 <= len(data):
+            length = struct.unpack_from(">I", data, position)[0]
+            end = position + 12 + length
+            if end > len(data):
+                return False
+            kind = data[position + 4 : position + 8]
+            payload = view[position + 8 : end - 4]
+            if zlib.crc32(view[position + 4 : end - 4]) != struct.unpack_from(">I", data, end - 4)[0]:
+                return False
+            if position == 8:
+                if kind != b"IHDR" or length != 13:
+                    return False
+                width, height, depth, color, compression, filtering, interlace = struct.unpack(">IIBBBBB", payload)
+                if depth != 8 or color not in (2, 6) or compression or filtering or interlace:
+                    return False
+                expected = height * (1 + width * (3 if color == 2 else 4))
+            elif kind == b"IDAT":
+                saw_data = True
+                pending = payload
+                while pending:
+                    decoded += len(decoder.decompress(pending, min(1024 * 1024, expected - decoded + 1)))
+                    if decoded > expected or decoder.unused_data:
+                        return False
+                    pending = decoder.unconsumed_tail
+            elif kind == b"IEND":
+                return not length and end == len(data) and saw_data and decoder.eof and decoded == expected
+            else:
+                # Metadata can carry orientation, transparency or browser color semantics.
+                return False
+            position = end
+    except (struct.error, zlib.error):
+        return False
+    return False
+
+
+def _source_pixels(image: Path) -> tuple[Image.Image, bytes | None]:
+    before = _stat(image)
+    try:
+        with image.open("rb") as stream:
+            size = os.fstat(stream.fileno()).st_size
+            signature = stream.read(8)
+            if signature == b"\x89PNG\r\n\x1a\n" and size <= MAX_PNG_BYTES:
+                stream.seek(0)
+                data = stream.read(size)
+                if len(data) != size or stream.read(1):
+                    raise ApiError(
+                        "image or mask changed while reading; reload before editing", code="paint.conflict", status=409
+                    )
+                rgba, _, _ = _original(io.BytesIO(data))
+                encoded = data
+            else:
+                stream.seek(0)
+                rgba, _, _ = _original(stream)
+                encoded = None
+    except OSError as exc:
+        raise ApiError("cannot decode source image", code="paint.image") from exc
+    if before != _stat(image):
+        raise ApiError(
+            "image or mask changed while reading; reload before editing", code="paint.conflict", status=409
+        )
+    return rgba, encoded
 
 
 def _last(manager: DatasetPipeline, row: dict, image: Path) -> dict | None:
@@ -150,14 +227,16 @@ def paint_info(
 @router.get(
     "/datasets/{did}/images/{h}/paint/source",
     response_class=Response,
-    responses={200: {"content": {"image/png": {}}, "description": "Oriented source RGBA pixels"}},
+    responses={200: {"content": {"image/png": {}}, "description": "Oriented source image as an RGB or RGBA PNG"}},
 )
 def paint_source(
     did: str, h: str, rel_path: str | None = None, manager: DatasetPipeline = Depends(pipeline)
 ) -> Response:
     with manager.c.db.lock:
         _, image, _ = _resolve(manager.c, did, h, rel_path)
-        rgba, _, _ = _original(image)
+        rgba, encoded = _source_pixels(image)
+    if encoded is not None and _reusable_png(encoded):
+        return Response(encoded, media_type="image/png", headers={"Cache-Control": "no-store"})
     output = io.BytesIO()
     rgba.save(output, format="PNG", compress_level=4)
     return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})

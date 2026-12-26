@@ -22562,7 +22562,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Oriented source RGBA pixels */
+            /** @description Oriented source image as an RGB or RGBA PNG */
             200: {
                 headers: {
                     [name: string]: unknown;

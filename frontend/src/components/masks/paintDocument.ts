@@ -15,9 +15,9 @@ export class PaintDocument {
   private operations: PaintOperation[] = [];
   private position = 0;
   private savedPosition = 0;
-  constructor(readonly width: number, readonly height: number, pixels: Uint8ClampedArray) {
+  constructor(readonly width: number, readonly height: number, pixels: Uint8ClampedArray, shareBaseline = false) {
     if (pixels.length !== width * height * 4) throw new Error('Image dimensions do not match its pixels');
-    this.base = pixels.slice(); this.pixels = pixels.slice();
+    this.base = shareBaseline ? pixels : pixels.slice(); this.pixels = pixels.slice();
   }
   get dirty() { return this.position !== this.savedPosition; }
   get canUndo() { return this.position > 0; }

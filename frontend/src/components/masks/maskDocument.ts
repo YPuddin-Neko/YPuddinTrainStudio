@@ -26,9 +26,9 @@ export class MaskDocument {
   private operations: MaskOperation[] = [];
   private position = 0;
   private savedPosition = 0;
-  constructor(width: number, height: number, pixels: Uint8Array) {
+  constructor(width: number, height: number, pixels: Uint8Array, shareBaseline = false) {
     if (width * height !== pixels.length) throw new Error('Mask dimensions do not match its pixels');
-    this.width = width; this.height = height; this.base = pixels.slice(); this.pixels = pixels.slice();
+    this.width = width; this.height = height; this.base = shareBaseline ? pixels : pixels.slice(); this.pixels = pixels.slice();
   }
   get dirty() { return this.position !== this.savedPosition; }
   get canUndo() { return this.position > 0; }

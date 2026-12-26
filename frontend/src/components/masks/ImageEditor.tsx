@@ -134,15 +134,24 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
     if(element.width!==width)element.width=width;if(element.height!==height)element.height=height;
     const context=element.getContext('2d');if(!context)return;
     const output=context.createImageData(width,height);
-    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
-      const pixel=Math.min(doc.height-1,Math.floor(y/resolution))*doc.width+Math.min(doc.width-1,Math.floor(x/resolution));
-      const source=pixel*4,target=(y*width+x)*4,weight=weights.pixels[pixel],alpha=doc.pixels[source+3]/255;
-      const overlay=mode==='mask'&&!maskOnly?(1-weight/255)*opacity:0;
-      for(let channel=0;channel<3;channel++){
-        const base=doc.pixels[source+channel]*alpha+255*(1-alpha);
-        output.data[target+channel]=mode==='mask'&&maskOnly?weight:Math.round(base*(1-overlay)+[239,68,68][channel]*overlay);
+    const onlyWeights=mode==='mask'&&maskOnly;
+    const overlayOpacity=mode==='mask'?opacity:0;
+    for(let y=0;y<height;y++){
+      const row=Math.min(doc.height-1,Math.floor(y/resolution))*doc.width;
+      for(let x=0;x<width;x++){
+        const pixel=row+Math.min(doc.width-1,Math.floor(x/resolution));
+        const target=(y*width+x)*4,weight=weights.pixels[pixel];
+        if(onlyWeights){
+          output.data[target]=output.data[target+1]=output.data[target+2]=weight;
+        }else{
+          const source=pixel*4,alpha=doc.pixels[source+3]/255;
+          const white=255*(1-alpha),overlay=(1-weight/255)*overlayOpacity;
+          output.data[target]=Math.round((doc.pixels[source]*alpha+white)*(1-overlay)+239*overlay);
+          output.data[target+1]=Math.round((doc.pixels[source+1]*alpha+white)*(1-overlay)+68*overlay);
+          output.data[target+2]=Math.round((doc.pixels[source+2]*alpha+white)*(1-overlay)+68*overlay);
+        }
+        output.data[target+3]=255;
       }
-      output.data[target+3]=255;
     }
     context.putImageData(output,0,0);
   },[mode,opacity,maskOnly]);
@@ -161,8 +170,8 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
     if (savedDraft && savedDraft.info.revision !== loaded.info.revision) throw new ApiError(409, {code:'paint.conflict', message:draftConflictMessage});
     if(frame.current!==null){cancelAnimationFrame(frame.current);frame.current=null;}
     stroke.current=null;
-    paint.current=new PaintDocument(loaded.info.width,loaded.info.height,loaded.pixels);
-    mask.current=new MaskDocument(loaded.info.width,loaded.info.height,loaded.mask);
+    paint.current=new PaintDocument(loaded.info.width,loaded.info.height,loaded.pixels,true);
+    mask.current=new MaskDocument(loaded.info.width,loaded.info.height,loaded.mask,true);
     if (savedDraft) { paint.current.restoreState(savedDraft.paint); mask.current.restoreState(savedDraft.mask); }
     timeline.current=savedDraft?{modes:[...savedDraft.history],position:savedDraft.historyPosition}:{modes:[],position:0};
     baseline.current=loaded.info;
@@ -326,8 +335,8 @@ const ImageEditor = React.forwardRef<ImageEditorHandle, Props>(function ImageEdi
           const controller=new AbortController();readController.current=controller;
           const loaded=await loadPaint(draft.datasetId,draft.info.image_id,draft.info.rel_path,controller.signal);
           if(loaded.info.revision!==draft.info.revision)throw new ApiError(409,{code:'paint.conflict',message:text('文件已变化，草稿仍保留','The file changed; the draft is retained')});
-          const imageDoc=new PaintDocument(loaded.info.width,loaded.info.height,loaded.pixels);imageDoc.restoreState(draft.paint);
-          const maskDoc=new MaskDocument(loaded.info.width,loaded.info.height,loaded.mask);maskDoc.restoreState(draft.mask);
+          const imageDoc=new PaintDocument(loaded.info.width,loaded.info.height,loaded.pixels,true);imageDoc.restoreState(draft.paint);
+          const maskDoc=new MaskDocument(loaded.info.width,loaded.info.height,loaded.mask,true);maskDoc.restoreState(draft.mask);
           const result=await savePaint(draft.datasetId,draft.info,imageDoc.dirty?imageDoc.pixels:undefined,maskDoc.dirty?maskDoc.pixels:undefined);
           committed=true;drafts.delete(key);saved++;onDraftsChange?.();
           const active=draft.datasetId===datasetId&&draft.info.rel_path===identity.current.relPath;

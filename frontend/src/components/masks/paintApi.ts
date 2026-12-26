@@ -11,13 +11,14 @@ export function paintEndpoint(datasetId: string, imageId: string, relPath: strin
   return `/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(imageId)}/paint${suffix}?rel_path=${encodeURIComponent(relPath)}`;
 }
 type LoadedPaint = { info: PaintInfo; pixels: Uint8ClampedArray; mask: Uint8Array };
-const MAX_DECODED_BYTES = 80 * 1024 * 1024;
+const MAX_PREFETCH_BYTES = 80 * 1024 * 1024;
+const MAX_DECODED_BYTES = 180 * 1024 * 1024;
 const decodedImages = new Map<string, { datasetId: string; imageId: string; relPath: string; value: LoadedPaint }>();
 type PendingPaint = { datasetId: string; relPath: string; controller: AbortController; readers: number; promise: Promise<LoadedPaint> };
 const pendingImages = new Map<string, PendingPaint>();
 export function canPreloadPaint(width?: number | null, height?: number | null) {
   // Each decoded pixel occupies four image bytes and one mask byte.
-  return width != null && height != null && width > 0 && height > 0 && width * height * 5 <= MAX_DECODED_BYTES;
+  return width != null && height != null && width > 0 && height > 0 && width * height * 5 <= MAX_PREFETCH_BYTES;
 }
 const decodedBytes = (value: LoadedPaint) => value.pixels.byteLength + value.mask.byteLength;
 export function invalidatePaintCache(datasetId: string, relPath?: string) {
@@ -31,7 +32,6 @@ async function readPaint(datasetId: string, imageId: string, relPath: string, si
   const info = await apiClient.get<PaintInfo>(infoUrl, {signal, silent:true});
   const key = JSON.stringify([datasetId, imageId, relPath, info.revision]);
   const cached = decodedImages.get(key)?.value;
-  const cacheable = canPreloadPaint(info.width, info.height);
   const readImage = () => readEditorPng(paintEndpoint(datasetId, imageId, relPath, '/source'), info, signal, 'image');
   const readMask = () => readEditorPng(maskEndpoint(datasetId, imageId, relPath), info, signal, 'mask');
   let frame: Pick<LoadedPaint, 'pixels' | 'mask'>;
@@ -40,7 +40,7 @@ async function readPaint(datasetId: string, imageId: string, relPath: string, si
   } else if (info.mask_source === 'full') {
     const pixels = await readImage();
     frame = { pixels, mask: new Uint8Array(info.width * info.height).fill(255) };
-  } else if (cacheable) {
+  } else if (canPreloadPaint(info.width, info.height)) {
     const [pixels, mask] = await Promise.all([readImage(), readMask()]);
     frame = { pixels, mask };
   } else {
@@ -53,7 +53,7 @@ async function readPaint(datasetId: string, imageId: string, relPath: string, si
   if (checked.revision !== info.revision) throw new Error('Image or mask changed during loading; reload the editor');
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const value = { info: checked, pixels: frame.pixels, mask: frame.mask };
-  if (cacheable) {
+  if (decodedBytes(value) <= MAX_DECODED_BYTES) {
     decodedImages.delete(key);
     decodedImages.set(key, { datasetId, imageId, relPath, value });
     let bytes = [...decodedImages.values()].reduce((sum, entry) => sum + decodedBytes(entry.value), 0);
