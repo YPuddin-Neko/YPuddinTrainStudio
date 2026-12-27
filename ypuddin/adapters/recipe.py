@@ -59,6 +59,8 @@ def training_recipe_metadata(
     if cfg.training.mode == "adapter":
         recipe["adapter"] = cfg.adapter.model_dump(mode="json", exclude={"resume_weights"})
     recipe["dataset"]["caption"] = _select(cfg.dataset.caption, _CAPTION_FIELDS)
+    if cfg.uses_resize_algorithm:
+        recipe["dataset"]["resize_algorithm"] = cfg.dataset.resize_algorithm
     if cfg.dataset.resolution_mode == "native":
         recipe["dataset"]["native_batch_mode"] = cfg.dataset.native_batch_mode
         recipe["dataset"]["native_batching_version"] = cfg.dataset.native_batching_version

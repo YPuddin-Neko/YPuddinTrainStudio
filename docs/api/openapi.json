@@ -18068,6 +18068,23 @@
               "show_when": "dataset.image_fit == 'crop'"
             }
           },
+          "resize_algorithm": {
+            "type": "string",
+            "enum": [
+              "lanczos",
+              "lanczos_hq",
+              "dpid"
+            ],
+            "title": "Resize Algorithm",
+            "description": "选择训练图片缩小时的重采样算法。标准 Lanczos 为默认值，高保真 Lanczos 减少边缘光晕，DPID 突出细线和纹理。放大时使用标准 Lanczos，遮罩仍用双线性插值。",
+            "default": "lanczos",
+            "x-ui": {
+              "control": "select",
+              "group": "dataset",
+              "order": 9,
+              "show_when": "dataset.resolution_mode != 'native' || dataset.native_overflow != 'error' || training.task == 'edit'"
+            }
+          },
           "native_max_pixels_mode": {
             "type": "string",
             "enum": [

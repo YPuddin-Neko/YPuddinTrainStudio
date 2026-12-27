@@ -16,7 +16,7 @@
 
 ### 图像训练
 
-支持训练角色或画风 LoRA、LoKr。图片可按宽高比分桶，也可按原生分辨率训练。部分底模支持主模型全量微调。
+支持训练角色或画风 LoRA、LoKr。图片可按宽高比分桶，也可按原生分辨率训练。需要缩小图片时，默认使用标准 Lanczos，也可[选择高保真 Lanczos 或 DPID](docs/TRAINING.md#缩放算法)。部分底模支持主模型全量微调。
 
 滑块 LoRA 用来调节一种效果的强弱。FLUX.2 Klein Base 4B / 9B 和 FLUX.3 Image Klein Base 支持编辑 LoRA，训练数据由参考图、目标图和编辑指令组成。配对规则和训练参数见[滑块与编辑 LoRA](docs/TRAINING_TASKS.md)。
 

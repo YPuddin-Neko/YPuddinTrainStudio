@@ -4650,6 +4650,13 @@ export interface components {
              */
             crop_anchor: "top_left" | "top" | "top_right" | "left" | "center" | "right" | "bottom_left" | "bottom" | "bottom_right";
             /**
+             * Resize Algorithm
+             * @description 选择训练图片缩小时的重采样算法。标准 Lanczos 为默认值，高保真 Lanczos 减少边缘光晕，DPID 突出细线和纹理。放大时使用标准 Lanczos，遮罩仍用双线性插值。
+             * @default lanczos
+             * @enum {string}
+             */
+            resize_algorithm: "lanczos" | "lanczos_hq" | "dpid";
+            /**
              * Native Max Pixels Mode
              * @description 分辨率优先按实际训练图片、最长边限制和模型对齐要求计算面积上限；显存优先在该上限内按显存估算选择面积；手动使用填写的像素上限。
              * @default custom

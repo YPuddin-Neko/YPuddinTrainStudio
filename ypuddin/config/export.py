@@ -20,7 +20,7 @@ from .optimizer_rules import (
     optimizer_policy,
     optimizer_specific_fields,
 )
-from .schema import CaptionConfig, DatasetSourceConfig, ModelConfig, TrainConfig
+from .schema import CaptionConfig, DatasetSourceConfig, ModelConfig, TrainConfig, resize_algorithm_applies
 
 NATIVE_INACTIVE_BUCKET_FIELDS = frozenset({
     "resolutions", "aspect_ratio_limit", "area_tolerance", "bucket_step", "bucket_no_upscale",
@@ -313,6 +313,11 @@ def _project_dataset(data: dict[str, Any]) -> None:
         _only_for(dataset, dataset, "native_max_pixels_mode", {"auto_vram"}, ("native_max_pixels_resolved",))
     if dataset.get("image_fit") == "pad":
         dataset.pop("crop_anchor", None)
+    if not resize_algorithm_applies(
+        training.get("task"), _section(data, "slider").get("mode"),
+        dataset.get("resolution_mode"), dataset.get("native_overflow"),
+    ):
+        dataset.pop("resize_algorithm", None)
     _project_caption(_section(dataset, "caption"), model, online_text=online_text)
     for section in ("dataset", "validation"):
         for source in _section(data, section).get("sources", []):
@@ -535,6 +540,8 @@ def project_config_for_export(
 def project_config_for_execution(config: TrainConfig) -> dict[str, Any]:
     """Write an applicable recipe that reloads to the frozen execution values."""
     original = config.to_dict()
+    if not config.uses_resize_algorithm:
+        del original["dataset"]["resize_algorithm"]
     data = project_config_for_export(config, preserve_resume_identity=False)
     # Seeds, data fingerprints, scheduler state and sharded adapter contracts
     # consume values beyond the visible controls. Keep their nondefault values;

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from .intervals import normalize_legacy_intervals, project_legacy_intervals
 from .optimizer_rules import optimizer_key
-from .schema import TrainConfig
+from .schema import TrainConfig, resize_algorithm_applies
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -136,8 +136,10 @@ _LEGACY_VALUES: dict[str, dict[str, Any]] = {
         "momentum": 0.95, "nesterov": True, "ns_steps": 5, "aux_lr_ratio": 0.005,
         "stopcoef": 0.04, "use_shadow": False, "notify": True,
     },
-    # Center keeps the pixel geometry of older checkpoints.
-    "dataset": {"crop_anchor": "center", "native_max_pixels_mode": "custom", "native_max_pixels_resolved": None},
+    "dataset": {
+        "crop_anchor": "center", "resize_algorithm": "lanczos",
+        "native_max_pixels_mode": "custom", "native_max_pixels_resolved": None,
+    },
     # SDXL's original single CLIP context and cache behavior.
     "model": {"sdxl_max_token_length": 75},
     # Without the switch, runs used nondeterministic kernels; true stays visible.
@@ -275,6 +277,10 @@ def _fingerprint(
             for prompt in sampling["prompts"]
         ]}
     dataset = data.get("dataset")
+    if isinstance(dataset, Mapping) and not resize_algorithm_applies(
+        task, slider_mode, dataset.get("resolution_mode"), dataset.get("native_overflow"),
+    ):
+        data["dataset"] = dataset = {key: value for key, value in dataset.items() if key != "resize_algorithm"}
     if isinstance(dataset, Mapping) and (
         dataset.get("resolution_mode", "bucket") != "native"
         or dataset.get("native_batching_version", 1) == 1

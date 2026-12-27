@@ -9,6 +9,7 @@ from torch import Tensor
 
 from .buckets import crop_offset, fit_crop, fit_pad
 from .image_metadata import alpha_channel
+from .resizing import resize
 
 
 def load_rgb(path: str) -> tuple[Image.Image, Image.Image | None]:
@@ -41,7 +42,7 @@ def to_bucket(
     crop_anchor: str = "center",
 ) -> Image.Image:
     rw, rh, left, top, right, bottom = fit_crop(im.width, im.height, width, height, anchor=crop_anchor)
-    out = im.resize((rw, rh), resample=resample).crop((left, top, right, bottom))
+    out = resize(im, (rw, rh), resample).crop((left, top, right, bottom))
     if flip:
         out = ImageOps.mirror(out)
     return out
@@ -63,7 +64,7 @@ def to_native(
     sides need alignment. RGB, alpha and sidecar masks use the same transform.
     """
     resized = (max(width, round(im.width * scale)), max(height, round(im.height * scale)))
-    image = im if resized == im.size else im.resize(resized, resample=resample)
+    image = resize(im, resized, resample)
     left, top = crop_offset(image.width, image.height, width, height, crop_anchor)
     image = image.crop((left, top, left + width, top + height))
     return ImageOps.mirror(image) if flip else image
@@ -81,7 +82,7 @@ def to_padded(
 ) -> Image.Image:
     """Resize the complete image then pad; RGB repeats edges, loss masks use zero."""
     rw, rh, left, top, right, bottom = fit_pad(im.width, im.height, width, height, max_scale=max_scale)
-    resized = im if im.size == (rw, rh) else im.resize((rw, rh), resample=resample)
+    resized = resize(im, (rw, rh), resample)
     if mask:
         result = Image.new("L", (width, height), 0)
         result.paste(resized, (left, top))

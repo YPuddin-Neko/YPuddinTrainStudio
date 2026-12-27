@@ -66,6 +66,7 @@ export const FIELD_HINTS: Record<string, Copy> = {
   'dataset.resolution_mode': ['分桶统一训练面积；原生保留每张图的尺寸。', 'Buckets share one area; native keeps each image size.'],
   'dataset.resolutions': ['每个分桶的基准边长，多个用逗号分隔。', 'Base side per bucket; separate several with commas.'],
   'dataset.image_fit': ['图片与训练尺寸比例不同时补边或裁切。', 'Pad or crop when the image and training shape differ.'],
+  'dataset.resize_algorithm': ['仅在缩小训练图片时生效。', 'Applies only when downscaling training images.'],
   'dataset.native_batch_mode': ['按面积拆微批可节省显存；真实合批按批量大小同时计算。', 'Area microbatches can save GPU memory; Physical processes a batch together.'],
   'dataset.native_max_pixels': ['单张训练画布允许的最大面积。', 'Largest area allowed for one training canvas.'],
   'dataset.native_max_side': ['宽或高超过此值时等比缩小。', 'Wider or taller images are scaled down.'],
@@ -234,6 +235,10 @@ export const FIELD_HINTS: Record<string, Copy> = {
 };
 
 export const FIELD_HELP: Record<string, Copy> = {
+  'dataset.resize_algorithm': [
+    '标准 Lanczos 适合大多数图片，处理速度较快。\n高保真 Lanczos 使用浮点计算，减轻高反差边缘的亮边和暗边。\n细节保留 DPID 突出细线和纹理，可能让线条变重，也会放大噪点。\n放大时使用标准 Lanczos。遮罩始终使用双线性插值。切换算法后，需要缩小的图片会使用对应的图像缓存。',
+    'Standard Lanczos is fast and works well for most images.\nHigh-fidelity Lanczos uses floating-point calculations to reduce halos along high-contrast edges.\nDetail-preserving DPID emphasizes fine lines and texture. It may thicken strokes and amplify noise.\nEnlargements use standard Lanczos. Masks use bilinear interpolation. Downscaled images use a separate cache entry for each algorithm.',
+  ],
   'loop.seed': ['控制训练的数据顺序和噪声。填写固定数值，便于在相同条件下比较参数调整的效果；设为 -1 时，每次新训练随机选择一个种子。', 'Controls training data order and noise. A fixed value helps compare parameter changes under the same conditions; -1 chooses a random seed for each new training run.'],
   'sampling.seed': ['控制预览图的初始噪声。填写固定数值，便于在相同条件下比较不同训练阶段的效果；设为 -1 时，每次新训练随机选择一个种子。', 'Controls the initial noise in previews. A fixed value helps compare training stages under the same conditions; -1 chooses a random seed for each new training run.'],
   'optimizer.momentum': ['平滑 Muon 分支的梯度方向，默认 0.95。越接近 1，越依赖过去的方向；设为 0 不保留动量，须小于 1。', 'Smooths gradient directions in the Muon branch. Default: 0.95. Closer to 1 gives more weight to past directions; 0 keeps no momentum. Must be less than 1.'],

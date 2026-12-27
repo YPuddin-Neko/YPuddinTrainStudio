@@ -36,7 +36,7 @@ const labels: Record<string, string> = {
   'model.vae_path': 'VAE', 'model.tokenizer_path': '分词器目录', 'model.dtype': '底模加载精度', 'model.attention': '注意力后端',
   'dataset.sources': '训练数据源', 'dataset.resolutions': '训练分辨率', 'dataset.aspect_ratio_limit': '最大长宽比',
   'dataset.resolution_mode': '分辨率模式', 'dataset.image_fit': '图片适配方式', 'dataset.crop_anchor': '裁切保留位置', 'dataset.native_max_pixels': '图像面积上限（等效边长 px）', 'dataset.native_max_pixels_mode': '图像面积上限模式',
-  'dataset.native_batch_mode': '原生批次方式', 'dataset.native_max_side': '最长边上限（px）', 'dataset.native_overflow': '超出尺寸上限时',
+  'dataset.resize_algorithm': '缩放算法', 'dataset.native_batch_mode': '原生批次方式', 'dataset.native_max_side': '最长边上限（px）', 'dataset.native_overflow': '超出尺寸上限时',
   'dataset.area_tolerance': '面积容差', 'dataset.bucket_step': '分桶步长', 'dataset.bucket_no_upscale': '不放大小图',
   'dataset.batch_size': '批量大小', 'dataset.flip': '随机水平翻转', 'dataset.masked_loss': '遮罩加权训练',
   'dataset.num_workers': '数据加载线程', 'dataset.cache_dir': '缓存目录', 'dataset.cache_latents': '训练图像缓存',
@@ -135,6 +135,7 @@ export function configFieldLabel(path: string, fallback: string, english = false
   if (english && path === 'checkpoint.state_dir') return 'Recovery point directory';
   if (english && path === 'sampling.output_dir') return 'Sample image directory';
   if (english && path === 'dataset.crop_anchor') return 'Crop anchor';
+  if (english && path === 'dataset.resize_algorithm') return 'Resize algorithm';
   if (english && path === 'adapter.resume_weights') return 'Weights to continue training';
   if (english && path === 'adapter.dora_axis') return 'DoRA axis';
   if (english && path === 'adapter.dora_compute_mode') return 'DoRA compute mode';
@@ -451,11 +452,16 @@ export function configOptionLabel(path: string, option: string, english = false,
     'dataset.text_encoding': {auto:['自动','Auto'],online:['每步编码文本','Online'],cached:['训练前缓存文本特征','Cached']},
     'dataset.crop_anchor': {top_left:['左上','Top left'],top:['上中','Top center'],top_right:['右上','Top right'],left:['左中','Middle left'],center:['居中','Center'],right:['右中','Middle right'],bottom_left:['左下','Bottom left'],bottom:['下中','Bottom center'],bottom_right:['右下','Bottom right']},
     'dataset.image_fit': { pad: ['保留完整画面', 'Pad'], crop: ['裁切填满', 'Crop'] },
+    'dataset.resize_algorithm': {
+      lanczos: ['标准 Lanczos（默认）', 'Standard Lanczos (default)'],
+      lanczos_hq: ['高保真 Lanczos', 'High-fidelity Lanczos'],
+      dpid: ['细节保留 DPID', 'Detail-preserving DPID'],
+    },
     'dataset.native_overflow': { downscale: ['等比缩小到上限内', 'Downscale to fit limits'], error: ['报错并停止', 'Stop with an error'] },
   };
   const label = options[path]?.[option];
   if (!label) return option;
-  if (['adapter.dora_compute_mode', 'training.task', 'slider.mode', 'dataset.caption.content_type', 'dataset.caption.structured_mode'].includes(path)) return label[english ? 1 : 0];
+  if (['adapter.dora_compute_mode', 'training.task', 'slider.mode', 'dataset.resize_algorithm', 'dataset.caption.content_type', 'dataset.caption.structured_mode'].includes(path)) return label[english ? 1 : 0];
   if (english || label[0] === label[1]) return label[1];
   return `${label[1]} (${label[0]})`;
 }

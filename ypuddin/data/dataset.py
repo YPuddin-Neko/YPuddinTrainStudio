@@ -76,6 +76,7 @@ class Item:
     pair: Item | None = None
     reference: Item | None = None
     family: str | None = None
+    resize_algorithm: str = "lanczos"
 
     @property
     def max_scale(self) -> float | None:
@@ -102,6 +103,10 @@ def item_latent_key(item: Item, fingerprint: str, flip: bool) -> CacheKey:
         fingerprint += f"|native-crop-v1:{rw}x{rh}"
     if item.image_fit == "crop" and item.crop_anchor != "center":
         fingerprint += f"|crop-anchor-v1:{item.crop_anchor}"
+    if item.resize_algorithm != "lanczos":
+        geometry = item_geometry(item)
+        if geometry["resized_width"] < item.record.width or geometry["resized_height"] < item.record.height:
+            fingerprint += f"|downsample-v1:{item.resize_algorithm}"
     name = item.cache_name or Path(item.record.path).stem
     return LatentCache.key(
         name, item.record.content_hash, item.bucket.width, item.bucket.height, fingerprint, flip
@@ -290,6 +295,7 @@ def expand_items(
                         ds.crop_anchor,
                         names[r.path],
                         family=family,
+                        resize_algorithm=ds.resize_algorithm,
                     )
                 )
     return items
@@ -421,14 +427,21 @@ class TrainDataset(Dataset):
     ) -> tuple[Tensor, Tensor | None]:
         im, alpha = load_rgb(item.record.path)
         if item.image_fit == "pad":
-            fitted = to_padded(im, item.bucket.width, item.bucket.height, max_scale=item.max_scale, flip=flip)
+            fitted = to_padded(
+                im, item.bucket.width, item.bucket.height,
+                max_scale=item.max_scale, flip=flip, resample=item.resize_algorithm,
+            )
         else:
             fitted = (
-                to_bucket(im, item.bucket.width, item.bucket.height, flip=flip, crop_anchor=item.crop_anchor)
+                to_bucket(
+                    im, item.bucket.width, item.bucket.height,
+                    flip=flip, crop_anchor=item.crop_anchor, resample=item.resize_algorithm,
+                )
                 if item.native_scale is None
                 else to_native(
                     im, item.bucket.width, item.bucket.height,
                     scale=item.native_scale, flip=flip, crop_anchor=item.crop_anchor,
+                    resample=item.resize_algorithm,
                 )
             )
         px = pil_to_tensor(fitted)
@@ -894,6 +907,7 @@ def build_data(
                 | ({"native_batch_mode"}
                    if ds.resolution_mode == "bucket" or ds.native_batching_version in {1, 2} else set())
                 | ({"image_fit"} if ds.image_fit == "crop" else set())
+                | ({"resize_algorithm"} if ds.resize_algorithm == "lanczos" or not cfg.uses_resize_algorithm else set())
                 | ({"crop_anchor"} if ds.crop_anchor == "center" or ds.image_fit == "pad" else set())
                 | ({"native_max_pixels_mode"} if ds.native_max_pixels_mode == "custom" else set())
                 | (

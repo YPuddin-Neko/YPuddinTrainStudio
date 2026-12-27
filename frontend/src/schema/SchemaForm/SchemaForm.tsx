@@ -1087,7 +1087,7 @@ export const SchemaForm: React.FC<SchemaFormProps> = ({
         || ['adapter.alpha', 'adapter.rs_lora', 'adapter.init', 'adapter.dropout', 'adapter.rank_dropout', 'adapter.conv_rank', 'adapter.conv_alpha'].includes(fullPathKey)
       )) return null;
       if (textSlider) {
-        if (['dataset.sources', 'dataset.resolutions', 'dataset.aspect_ratio_limit', 'dataset.area_tolerance', 'dataset.bucket_step', 'dataset.bucket_no_upscale', 'dataset.image_fit', 'dataset.crop_anchor', 'dataset.flip', 'dataset.masked_loss', 'memory.cache_encode_tiled'].includes(fullPathKey)) return null;
+        if (['dataset.sources', 'dataset.resolutions', 'dataset.aspect_ratio_limit', 'dataset.area_tolerance', 'dataset.bucket_step', 'dataset.bucket_no_upscale', 'dataset.image_fit', 'dataset.crop_anchor', 'dataset.resize_algorithm', 'dataset.flip', 'dataset.masked_loss', 'memory.cache_encode_tiled'].includes(fullPathKey)) return null;
         if (fullPathKey === 'dataset.resolution_mode' && conditionValue.dataset.resolution_mode === 'bucket') return null;
         if (fullPathKey === 'dataset.cache_latents' && value.sampling?.enabled === false) return null;
       }

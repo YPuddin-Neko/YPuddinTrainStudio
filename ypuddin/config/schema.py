@@ -247,6 +247,15 @@ class DatasetSourceConfig(_Strict):
     resolutions: list[int] | None = F(None, help="覆盖数据集级分辩率列表")
 
 
+def resize_algorithm_applies(
+    task: str | None, slider_mode: str | None, resolution_mode: str | None, native_overflow: str | None,
+) -> bool:
+    """Edit references can shrink independently. Partial presets may not specify a task."""
+    if task == "slider" and slider_mode == "text":
+        return False
+    return task in (None, "edit") or resolution_mode != "native" or native_overflow != "error"
+
+
 class DatasetConfig(_Strict):
     sources: list[DatasetSourceConfig] = F(
         default_factory=list, help="数据源列表", ui_=ui("dataset", order=0)
@@ -282,6 +291,14 @@ class DatasetConfig(_Strict):
         "center",
         help="选择裁切时保留的位置。上中贴住原图顶部，从下方裁掉多余部分，适合保留头部；左右位置同理。原生尺寸与分桶裁切均生效，图片与遮罩使用相同位置。默认居中。",
         ui_=ui("dataset", order=7, control="select", show_when="dataset.image_fit == 'crop'"),
+    )
+    resize_algorithm: Literal["lanczos", "lanczos_hq", "dpid"] = F(
+        "lanczos",
+        help="选择训练图片缩小时的重采样算法。标准 Lanczos 为默认值，高保真 Lanczos 减少边缘光晕，DPID 突出细线和纹理。放大时使用标准 Lanczos，遮罩仍用双线性插值。",
+        ui_=ui(
+            "dataset", order=9, control="select",
+            show_when="dataset.resolution_mode != 'native' || dataset.native_overflow != 'error' || training.task == 'edit'",
+        ),
     )
     native_max_pixels_mode: Literal["auto", "auto_vram", "custom"] = F(
         "custom",
@@ -2014,6 +2031,12 @@ class TrainConfig(_Strict):
         if self.training.mode == "adapter" and self.adapter.algo != "lokr" and self.adapter.rank == "full":
             raise ValueError("adapter.rank='full' is only meaningful for lokr")
         return self
+
+    @property
+    def uses_resize_algorithm(self) -> bool:
+        return resize_algorithm_applies(
+            self.training.task, self.slider.mode, self.dataset.resolution_mode, self.dataset.native_overflow,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json")
